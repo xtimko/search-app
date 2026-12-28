@@ -1,0 +1,297 @@
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, loadCatalog, type Catalog, type Deal, type Offer, type Product, type Supplier } from './api'
+import { bucket, findProducts, parseQuery, sizeKey } from './search'
+import { Icon, Photo, plural, rub } from './ui'
+import { ProductPanel } from './ProductPanel'
+import { SourcesPanel } from './SourcesPanel'
+
+type Sort = 'deal' | 'cheap' | 'costly' | 'new'
+const SORTS: Record<Sort, string> = { deal: 'Сначала выгодные', cheap: 'Сначала дешёвые', costly: 'Сначала дорогие', new: 'Сначала новые' }
+const LETTERS = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL']
+const PAGE = 60
+
+export interface Row { p: Product; offers: Offer[]; best: Offer; deal: Deal | null; near: boolean }
+
+export function dealText(d: Deal): string {
+  if (d.why === 'retail') return `ритейл ${rub(d.ref)}`
+  if (d.why === 'others') return `у других от ${rub(d.ref)}`
+  if (d.why === 'market') return `рыночная ${rub(d.ref)}`
+  return `${d.line} обычно ${rub(d.ref)}`
+}
+
+function readUrl() {
+  const u = new URLSearchParams(location.search)
+  const list = (k: string) => (u.get(k) ?? '').split(',').filter(Boolean)
+  return { q: u.get('q') ?? '', sizes: list('size'), brand: u.get('brand') ?? '', supplier: Number(u.get('from')) || 0, deals: u.has('deals'), sort: (u.get('sort') as Sort) in SORTS ? (u.get('sort') as Sort) : null, open: u.get('p') }
+}
+
+export function App() {
+  const [data, setData] = useState<Catalog | null>(null)
+  const [error, setError] = useState<ApiError | null>(null)
+  const [f, setF] = useState(readUrl)
+  const [limit, setLimit] = useState(PAGE)
+  const [sourcesOpen, setSourcesOpen] = useState(false)
+  const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('sklad_view') === 'list' ? 'list' : 'grid'))
+  const input = useRef<HTMLInputElement>(null)
+  const end = useRef<HTMLDivElement>(null)
+
+  const load = useCallback(() => {
+    setError(null)
+    return loadCatalog().then(setData).catch((e) => setError(e instanceof ApiError ? e : new ApiError(0, 'Не удалось загрузить каталог')))
+  }, [])
+  useEffect(() => { void load() }, [load])
+
+  // Состояние живёт в адресе: обновление страницы и «назад» ничего не теряют.
+  const url = useCallback((s: typeof f) => {
+    const u = new URLSearchParams()
+    if (s.q.trim()) u.set('q', s.q.trim())
+    if (s.sizes.length) u.set('size', s.sizes.join(','))
+    if (s.brand) u.set('brand', s.brand)
+    if (s.supplier) u.set('from', String(s.supplier))
+    if (s.deals) u.set('deals', '1')
+    if (s.sort) u.set('sort', s.sort)
+    if (s.open) u.set('p', s.open)
+    const q = u.toString()
+    return `${location.pathname}${q ? `?${q}` : ''}`
+  }, [])
+  const patch = (p: Partial<typeof f>) => {
+    setF((s) => ({ ...s, ...p }))
+    if (!('open' in p)) { setLimit(PAGE); if (scrollY > 200) scrollTo({ top: 0 }) }
+  }
+  useEffect(() => { history.replaceState(history.state, '', url(f)) }, [f, url])
+  const open = (key: string) => { history.pushState({ panel: true }, '', url({ ...f, open: key })); patch({ open: key }) }
+  const close = () => { if (history.state?.panel) history.back(); else patch({ open: null }) }
+  useEffect(() => {
+    const onPop = () => setF(readUrl())
+    addEventListener('popstate', onPop)
+    return () => removeEventListener('popstate', onPop)
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '/' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); input.current?.focus(); input.current?.select() }
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+
+  const q = useDeferredValue(f.q)
+  const query = useMemo(() => parseQuery(q), [q])
+  const sizes = useMemo(() => [...new Set([...f.sizes, ...query.sizes])], [f.sizes, query.sizes])
+
+  const found = useMemo(() => (data ? findProducts(data.products, query.words) : { matches: [], loose: false }), [data, query.words])
+
+  // Всё, кроме размера: по этому набору видно, какие размеры вообще есть.
+  const pool = useMemo(() => found.matches.map(({ p, score }) => ({ p, score, offers: f.supplier ? p.o.filter((o) => o.s === f.supplier) : p.o }))
+    .filter(({ p, offers }) => offers.length && (!f.brand || (p.b ?? 'Другое') === f.brand) && (!f.deals || (p.d && (!f.supplier || p.o[p.d.o].s === f.supplier)))), [found, f.supplier, f.brand, f.deals])
+
+  const sizeRow = useMemo(() => {
+    const eu = new Set<string>()
+    const letters = new Set<string>()
+    for (const p of data?.products ?? []) for (const o of p.o) {
+      if (o.e !== null) { if (o.e >= 35.4 && o.e < 49) eu.add(bucket(o.e)) } else if (LETTERS.includes(o.z)) letters.add(o.z)
+    }
+    return [...[...eu].sort((a, b) => Number(a) - Number(b)), ...LETTERS.filter((l) => letters.has(l))]
+  }, [data])
+  const inPool = useMemo(() => new Set(pool.flatMap(({ offers }) => offers.map(sizeKey))), [pool])
+
+  const sort: Sort = f.sort ?? (query.words.length || sizes.length ? 'cheap' : 'deal')
+  const rows = useMemo(() => {
+    const out: (Row & { score: number })[] = []
+    for (const { p, offers, score } of pool) {
+      const fit = sizes.length ? offers.filter((o) => sizes.includes(sizeKey(o))) : offers
+      if (!fit.length) continue
+      const best = fit.reduce((a, b) => ((b.p ?? 1e9) < (a.p ?? 1e9) || (b.p === a.p && !b.n && a.n) ? b : a))
+      const dealOffer = p.d && p.o[p.d.o]
+      out.push({ p, offers: fit, best, deal: p.d && dealOffer && fit.includes(dealOffer) ? p.d : null, near: false, score })
+    }
+    const price = (r: Row) => r.best.p ?? Infinity
+    const by: Record<Sort, (a: Row, b: Row) => number> = {
+      cheap: (a, b) => price(a) - price(b),
+      costly: (a, b) => (b.best.p ?? -1) - (a.best.p ?? -1),
+      new: (a, b) => Math.max(...b.offers.map((o) => o.t)) - Math.max(...a.offers.map((o) => o.t)) || price(a) - price(b),
+      deal: (a, b) => weight(b) - weight(a) || price(a) - price(b),
+    }
+    return out.sort((a, b) => by[sort](a, b) || 0)
+  }, [pool, sizes, sort])
+
+  const brands = useMemo(() => count((data?.products ?? []).map((p) => p.b ?? 'Другое')), [data])
+  const suppliers = useMemo(() => new Map((data?.sources ?? []).map((s) => [s.id, s])), [data])
+  const opened = f.open ? data?.products.find((p) => p.k === f.open) ?? null : null
+
+  useEffect(() => {
+    const el = end.current
+    if (!el) return
+    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) setLimit((l) => l + PAGE) }, { rootMargin: '900px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [rows, limit, view])
+
+  const toggleSize = (s: string) => {
+    if (query.sizes.includes(s)) { // размер набран текстом — убираем его из строки
+      patch({ q: f.q.split(/\s+/).filter((t) => !parseQuery(t).sizes.includes(s)).join(' '), sizes: f.sizes.filter((x) => x !== s) })
+    } else patch({ sizes: f.sizes.includes(s) ? f.sizes.filter((x) => x !== s) : [...f.sizes, s] })
+  }
+  const setMode = (v: 'grid' | 'list') => { setView(v); localStorage.setItem('sklad_view', v) }
+  const reset = () => { patch({ q: '', sizes: [], brand: '', supplier: 0, deals: false, sort: null }); input.current?.focus() }
+
+  if (error && !data) return <Gate error={error} retry={load} />
+
+  const filtered = f.q || f.sizes.length || f.brand || f.supplier || f.deals
+  return (
+    <>
+      <header className="top">
+        <div className="bar">
+          <label className="search">
+            <span className="sr">Поиск</span>
+            <input
+              ref={input} type="text" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} autoFocus={matchMedia('(hover: hover)').matches}
+              placeholder="Модель, артикул, размер" value={f.q} onChange={(e) => patch({ q: e.target.value })}
+              onKeyDown={(e) => { if (e.key === 'Escape') patch({ q: '' }); if (e.key === 'Enter') e.currentTarget.blur() }}
+            />
+          </label>
+          {f.q && <button className="icon" onClick={() => { patch({ q: '' }); input.current?.focus() }} aria-label="Очистить поиск"><Icon name="close" /></button>}
+          <button className="link" onClick={() => setSourcesOpen(true)}>Таблицы</button>
+        </div>
+        <SizeRow sizes={sizeRow} chosen={sizes} available={inPool} onToggle={toggleSize} />
+      </header>
+
+      <main>
+        <div className="tools">
+          <p className="count" role="status">{!data ? 'Загружаю' : rows.length ? plural(rows.length, 'модель', 'модели', 'моделей') : ''}</p>
+          <div className="filters">
+          <button className="toggle" aria-pressed={f.deals} onClick={() => patch({ deals: !f.deals })}>Выгодные</button>
+          <Select label="Бренд" value={f.brand} onChange={(v) => patch({ brand: v })} options={[['', 'Бренд'], ...brands.map(([b, n]): [string, string] => [b, `${b} (${n})`])]} />
+          <Select label="Продавец" value={String(f.supplier || '')} onChange={(v) => patch({ supplier: Number(v) })} options={[['', 'Продавец'], ...(data?.sources ?? []).map((s): [string, string] => [String(s.id), s.name])]} />
+          <Select label="Порядок" value={sort} onChange={(v) => patch({ sort: v as Sort })} options={Object.entries(SORTS)} quiet />
+          </div>
+          <div className="views" role="group" aria-label="Вид">
+            <button className="icon" aria-pressed={view === 'grid'} aria-label="Плитка" onClick={() => setMode('grid')}><Icon name="grid" /></button>
+            <button className="icon" aria-pressed={view === 'list'} aria-label="Список" onClick={() => setMode('list')}><Icon name="list" /></button>
+          </div>
+        </div>
+
+        {found.loose && rows.length > 0 && <p className="hint">Точного совпадения нет. Ближайшее по запросу «{f.q.trim()}»:</p>}
+
+        {!data ? <Skeleton /> : data.products.length === 0 ? (
+          <Empty title="Здесь появится наличие" text="Добавь ссылки на таблицы продавцов. Модели, размеры, цены и фото загрузятся сами."><button className="solid" onClick={() => setSourcesOpen(true)}>Добавить таблицы</button></Empty>
+        ) : rows.length === 0 ? (
+          pool.length > 0 && sizes.length > 0 ? (
+            <Empty title={`Нет в размере ${sizes.join(', ')}`} text={`В других размерах есть ${plural(pool.length, 'модель', 'модели', 'моделей')}: ${sizeRow.filter((s) => inPool.has(s)).join(', ') || 'размер в таблице не указан'}.`}>
+              <button className="solid" onClick={() => patch({ sizes: [], q: f.q.split(/\s+/).filter((t) => !parseQuery(t).sizes.length).join(' ') })}>Показать все размеры</button>
+            </Empty>
+          ) : (
+            <Empty title="Ничего не нашлось" text="Проверь артикул или попробуй короче: только модель, без расцветки."><button className="solid" onClick={reset}>Сбросить всё</button></Empty>
+          )
+        ) : view === 'grid' ? (
+          <ul className="grid">{rows.slice(0, limit).map((r, i) => <Card key={r.p.k} r={r} suppliers={suppliers} exact={sizes.length > 0} eager={i < 8} onOpen={open} />)}</ul>
+        ) : (
+          <ul className="list">{rows.slice(0, limit).map((r) => <Line key={r.p.k} r={r} suppliers={suppliers} exact={sizes.length > 0} onOpen={open} />)}</ul>
+        )}
+        {rows.length > limit && <div ref={end} className="end" />}
+        {filtered && rows.length > 0 && rows.length <= limit && <button className="link reset" onClick={reset}>Сбросить фильтры</button>}
+      </main>
+
+      {opened && <ProductPanel key={opened.k} p={opened} suppliers={suppliers} sizes={sizes} onClose={close} onSaved={load} />}
+      {sourcesOpen && <SourcesPanel onClose={() => setSourcesOpen(false)} onChanged={load} />}
+    </>
+  )
+}
+
+const weight = (r: Row) => (r.deal ? r.deal.pct + (r.deal.why === 'line' ? 0 : 100) : 0)
+
+function count(items: string[]): [string, number][] {
+  const m = new Map<string, number>()
+  for (const i of items) m.set(i, (m.get(i) ?? 0) + 1)
+  return [...m].sort((a, b) => (a[0] === 'Другое' ? 1 : b[0] === 'Другое' ? -1 : b[1] - a[1]))
+}
+
+function SizeRow({ sizes, chosen, available, onToggle }: { sizes: string[]; chosen: string[]; available: Set<string>; onToggle: (s: string) => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const first = chosen[0]
+  useEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (el && ref.current) ref.current.scrollTo({ left: el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2, behavior: 'smooth' })
+  }, [first])
+  return (
+    <div className="sizes" ref={ref} role="group" aria-label="Размер EU">
+      {sizes.map((s) => <button key={s} aria-pressed={chosen.includes(s)} className={available.has(s) ? undefined : 'off'} onClick={() => onToggle(s)}><span>{s}</span></button>)}
+    </div>
+  )
+}
+
+function Select({ label, value, options, onChange, quiet }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void; quiet?: boolean }) {
+  return (
+    <label className={value && !quiet ? 'select on' : 'select'}>
+      <span className="sr">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
+      <Icon name="chevron" size={14} />
+    </label>
+  )
+}
+
+// Цена, у кого, сколько ещё продавцов — то, ради чего смотрят на карточку.
+function price(r: Row, exact: boolean): string {
+  if (!r.best.p) return 'Цена по запросу'
+  const varies = r.offers.some((o) => o.p && o.p !== r.best.p)
+  return `${!exact && varies ? 'от ' : ''}${rub(r.best.p)}`
+}
+function who(r: Row, suppliers: Map<number, Supplier>): string {
+  const others = new Set(r.offers.map((o) => o.s)).size - 1
+  return `${suppliers.get(r.best.s)?.name ?? ''}${others > 0 ? ` и ещё ${others}` : ''}`
+}
+function range(offers: Offer[]): string {
+  const eu = offers.filter((o) => o.e !== null)
+  if (!eu.length) return [...new Set(offers.map((o) => o.z))].filter((z) => z !== '—' && z !== 'OS').join(', ')
+  const a = eu.reduce((x, y) => (y.e! < x.e! ? y : x)).z
+  const b = eu.reduce((x, y) => (y.e! > x.e! ? y : x)).z
+  return a === b ? a : `${a}–${b}`
+}
+
+type ItemProps = { r: Row; suppliers: Map<number, Supplier>; exact: boolean; onOpen: (k: string) => void }
+
+function Card({ r, suppliers, exact, eager, onOpen }: ItemProps & { eager: boolean }) {
+  return (
+    <li>
+      <button className="card" onClick={() => onOpen(r.p.k)}>
+        <span className="tile">
+          <Photo src={r.p.p} width={r.p.ps} alt="" sku={r.p.sku} eager={eager} />
+          {r.deal && <span className="pct">−{r.deal.pct}%</span>}
+        </span>
+        <span className="name">{r.p.n}</span>
+        <span className="price">{price(r, exact)}{r.best.m && <i> рыночная</i>}</span>
+        {r.deal && <span className="meta">{dealText(r.deal)}</span>}
+        <span className="meta">{[range(r.offers), who(r, suppliers)].filter(Boolean).join(' · ')}</span>
+      </button>
+    </li>
+  )
+}
+
+function Line({ r, suppliers, exact, onOpen }: ItemProps) {
+  const sizes = [...new Set(r.offers.map((o) => o.z))].filter((z) => z !== '—')
+  return (
+    <li>
+      <button className="line" onClick={() => onOpen(r.p.k)}>
+        <span className="tile"><Photo src={r.p.p} width={r.p.ps} alt="" sku={null} /></span>
+        <span className="line-name"><span className="name">{r.p.n}</span><span className="meta">{r.p.sku}</span></span>
+        <span className="line-sizes">{sizes.join('  ')}</span>
+        <span className="line-who">{who(r, suppliers)}</span>
+        <span className="line-price"><span className="price">{price(r, exact)}</span><span className="meta">{r.deal ? `−${r.deal.pct}%, ${dealText(r.deal)}` : r.best.m ? 'рыночная' : ''}</span></span>
+      </button>
+    </li>
+  )
+}
+
+function Skeleton() {
+  return <ul className="grid" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <li key={i} className="ghost"><span className="tile" /><span /><span /></li>)}</ul>
+}
+
+function Empty({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
+  return <section className="empty"><h1>{title}</h1><p>{text}</p>{children}</section>
+}
+
+function Gate({ error, retry }: { error: ApiError; retry: () => void }) {
+  if (error.status === 401) return <div className="gate"><Empty title="Наличие" text="Закрытый раздел. Войди своим аккаунтом ВКонтакте."><a className="solid" href="/api/auth/vk/login?to=sklad">Войти через ВКонтакте</a></Empty></div>
+  if (error.status === 403) return <div className="gate"><Empty title="Нет доступа" text="Этот раздел открыт только владельцу. Если это ты, добавь свой ID из профиля в ADMIN_VK_IDS на сервере."><a className="solid" href="/profile">Открыть профиль</a></Empty></div>
+  return <div className="gate"><Empty title="Каталог не загрузился" text={`${error.message}. Попробуй ещё раз.`}><button className="solid" onClick={retry}>Повторить</button></Empty></div>
+}

@@ -347,6 +347,7 @@ export default function App() {
                         {m.label}
                       </button>
                     ))}
+                    {auth.isAdmin && <a className="menu-item" href="/sklad" style={{ textDecoration: 'none' }}>Наличие у поставщиков</a>}
                     {!auth.dev && (
                       <>
                         <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />

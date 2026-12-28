@@ -335,3 +335,56 @@ model Seller {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 }
+
+// ── Раздел «Наличие» (/sklad): поиск по Google-таблицам поставщиков ──────────
+// Закрытый инструмент владельца. Не связан с Listing/Seller площадки: это чужой
+// сток, который нельзя показывать публично.
+
+// Таблица поставщика. tabs — выбранные вкладки [{gid,name}].
+model SheetSource {
+  id        Int       @id @default(autoincrement())
+  name      String // кто это: имя поставщика/таблицы
+  contact   String? // ссылка ВК/Telegram — кнопка «Написать»
+  sheetId   String    @unique // id из ссылки docs.google.com/spreadsheets/d/<id>
+  tabs      Json // [{gid, name}]
+  inStock   Boolean   @default(true) // false — справочник: только фото и названия
+  skip      String[]  @default([]) // номера/артикулы строк, которые не загружать
+  hash      String? // отпечаток содержимого: не изменилось — тяжёлый файл не качаем
+  checkedAt DateTime? // последняя успешная проверка
+  changedAt DateTime? // когда содержимое последний раз менялось
+  error     String?
+  items     SheetItem[]
+  createdAt DateTime  @default(now())
+}
+
+// Строка таблицы, приведённая к общему виду.
+model SheetItem {
+  id        Int         @id @default(autoincrement())
+  sourceId  Int
+  source    SheetSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  key       String // артикул без разделителей — склейка одной пары у разных поставщиков
+  sku       String?
+  name      String?
+  section   String? // подзаголовок таблицы («TS x Jordan 1 Low»)
+  gender    String? // W | K — иначе мужской/унисекс
+  size      String // как показывать: 42.5, M, OS
+  eu        Float? // EU для фильтра
+  approx    Boolean     @default(false) // EU пересчитан из US
+  price     Int?
+  market    Boolean     @default(false) // в таблице это «рыночная цена», а не цена продажи
+  qty       Int         @default(1)
+  note      String?
+  createdAt DateTime    @default(now())
+
+  @@index([sourceId])
+  @@index([key])
+}
+
+// Общее по артикулу: лучшее фото и ритейл (вводит владелец).
+model SheetProduct {
+  key       String  @id
+  photo     String?
+  photoSize Int     @default(0) // ширина исходника: крупное вытесняет мелкое
+  photoTriedAt DateTime? // когда искали фото на сайтах-партнёрах
+  retail    Int?
+}

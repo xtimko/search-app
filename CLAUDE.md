@@ -109,7 +109,18 @@
 | — массовый импорт: `POST /api/import/preview`/`commit` | `backend/src/routes/import.ts` |
 | — профиль продавца: `GET`/`PATCH /api/seller/me` | `backend/src/routes/seller.ts` |
 | — админка (доступ по роли: сессия VK ID + `ADMIN_VK_IDS`): модерация (продавцы+verified+детектор клонов) + гаранты + журнал (`GET /api/admin/audit`) + справочник + карточки моделей | `backend/src/routes/admin.ts` |
-| **Схема БД** (PostgreSQL): Category(дерево), Brand, Model(+sku/status/imageUrl+паспорт: colorway/retailPrice/releaseYear/description), Listing, Seller(+verified — «официальный», защита от клонов), Favorite(«Слежу»), Conversation, Message, Deal(+guarantorId), Guarantor(проверенные гаранты), Review, Request(+Response), SearchLog, AuditLog(журнал безопасности) | `prisma/schema.prisma` |
+| **Раздел «Наличие» (`/sklad`)** — закрытый (только `ADMIN_VK_IDS`) поиск по Google-таблицам поставщиков, отдельный дизайн и сборка | `frontend/sklad.html`, `frontend/src/sklad/`, `backend/src/sheets/` |
+| — роуты `/api/sklad*`: каталог одним JSON (gzip+ETag), таблицы (CRUD, вкладки, обновить), ритейл | `backend/src/routes/sklad.ts` |
+| — чтение .xlsx с диска (yauzl: распаковываем только нужное) | `backend/src/sheets/xlsx.ts` |
+| — разбор вкладки: колонки по заголовкам, артикул/размер/цена, привязка фото | `backend/src/sheets/parse.ts` |
+| — размеры: US→EU по брендам, трети adidas, размеры внутри названия | `backend/src/sheets/sizes.ts` |
+| — бренд, пол, чистка названий, линейки моделей | `backend/src/sheets/names.ts` |
+| — синхронизация: отпечаток по CSV → .xlsx только при изменениях, очередь, расписание 3 ч | `backend/src/sheets/sync.ts` |
+| — недостающие фото с wayoff.ru (sitemap, сверка артикула, 1 запрос/с) | `backend/src/sheets/photos.ts` |
+| — сборка каталога: склейка по артикулу + расчёт «Выгодных» | `backend/src/sheets/catalog.ts` |
+| — поиск в браузере: сленг, опечатки, размеры в строке | `frontend/src/sklad/search.ts` |
+| — экран / карточка модели / панель таблиц / стили | `frontend/src/sklad/{App,ProductPanel,SourcesPanel,ui}.tsx`, `sklad.css` |
+| **Схема БД** (PostgreSQL): Category(дерево), Brand, Model(+sku/status/imageUrl+паспорт: colorway/retailPrice/releaseYear/description), Listing, Seller(+verified — «официальный», защита от клонов), Favorite(«Слежу»), Conversation, Message, Deal(+guarantorId), Guarantor(проверенные гаранты), Review, Request(+Response), SearchLog, AuditLog(журнал безопасности); для `/sklad`: SheetSource, SheetItem, SheetProduct | `prisma/schema.prisma` |
 | История миграций (init + catalog_revision) | `prisma/migrations/` |
 | Seed справочника (категории + бренды + модели, с алиасами) | `prisma/seed.ts` |
 | Анализ реального чата запросов (спрос, форматы) | `docs/research/vk_chat_analysis.md` |

@@ -45,7 +45,7 @@ const sellerSelect = {
 
 export async function authRoutes(app: FastifyInstance) {
   // Шаг 1: редирект на VK ID с PKCE.
-  app.get('/api/auth/vk/login', async (req, reply) => {
+  app.get<{ Querystring: { to?: string } }>('/api/auth/vk/login', async (req, reply) => {
     const clientId = process.env.VK_APP_ID
     if (!clientId) return reply.code(500).send({ error: 'VK_APP_ID не задан' })
 
@@ -54,7 +54,9 @@ export async function authRoutes(app: FastifyInstance) {
     const challenge = b64url(crypto.createHash('sha256').update(verifier).digest())
     const state = b64url(crypto.randomBytes(32))
 
-    reply.setCookie(PKCE_COOKIE, `${verifier}.${state}`, {
+    // Куда вернуть после входа — только известные разделы, не произвольный адрес.
+    const to = req.query.to === 'sklad' ? '.sklad' : ''
+    reply.setCookie(PKCE_COOKIE, `${verifier}.${state}${to}`, {
       path: '/api/auth',
       httpOnly: true,
       sameSite: 'lax',
@@ -83,7 +85,7 @@ export async function authRoutes(app: FastifyInstance) {
       reply.clearCookie(PKCE_COOKIE, { path: '/api/auth' })
 
       if (!clientId || !code || !state || !pkce) return reply.redirect('/?auth=failed')
-      const [verifier, savedState] = pkce.split('.')
+      const [verifier, savedState, to] = pkce.split('.')
       if (!verifier || savedState !== state) return reply.redirect('/?auth=failed') // CSRF-защита
 
       // Обмен кода на токены. VK ID использует PKCE (code_verifier), а не
@@ -151,7 +153,7 @@ export async function authRoutes(app: FastifyInstance) {
           maxAge: 30 * 24 * 60 * 60,
         })
         logAudit(req, { actorId: seller.id, actorName: seller.vkName || seller.nick, action: 'login' })
-        return reply.redirect('/')
+        return reply.redirect(to === 'sklad' ? '/sklad' : '/')
       } catch (e) {
         // Таймаут/сеть до id.vk.ru или неожиданный ответ — не висим, а падаем с логом.
         const reason = e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'exchange'

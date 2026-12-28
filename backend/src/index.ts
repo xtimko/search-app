@@ -19,6 +19,7 @@ import { searchRoutes } from './routes/search'
 import { importRoutes } from './routes/import'
 import { sellerRoutes } from './routes/seller'
 import { adminRoutes } from './routes/admin'
+import { skladRoutes } from './routes/sklad'
 
 // trustProxy: за nginx читаем X-Forwarded-Proto/Host — иначе req.protocol='http'
 // и redirect_uri уйдёт в VK ID как http://… (не совпадёт с зарегистрированным https).
@@ -66,12 +67,16 @@ app.register(importRoutes)
 app.register(sellerRoutes)
 // Админ-панель (модерация + справочник).
 app.register(adminRoutes)
+// «Наличие»: закрытый поиск по таблицам поставщиков.
+app.register(skladRoutes)
 
 // Прод: бэкенд раздаёт собранный фронт (SPA) с того же origin.
 // В dev фронт обслуживает Vite, dist может отсутствовать — тогда пропускаем.
 const frontendDist = path.join(__dirname, '../../frontend/dist')
 if (existsSync(frontendDist)) {
   app.register(fastifyStatic, { root: frontendDist })
+  // Отдельная лёгкая страница со своей сборкой (frontend/sklad.html).
+  app.get('/sklad', (_req, reply) => reply.sendFile('sklad.html'))
   app.setNotFoundHandler((req, reply) => {
     const url = req.raw.url || ''
     if (req.method === 'GET' && !url.startsWith('/api') && url !== '/health') {

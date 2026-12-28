@@ -1,0 +1,59 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+
+export const rub = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
+
+export function plural(n: number, one: string, few: string, many: string): string {
+  const d = n % 10
+  const h = n % 100
+  return `${n.toLocaleString('ru-RU')} ${d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many}`
+}
+
+export function ago(iso: string | null): string {
+  if (!iso) return 'ещё ни разу'
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
+  if (min < 2) return 'только что'
+  if (min < 60) return `${min} мин назад`
+  if (min < 60 * 24) return `${Math.round(min / 60)} ч назад`
+  return `${plural(Math.round(min / 1440), 'день', 'дня', 'дней')} назад`
+}
+
+const PATHS: Record<string, string> = {
+  close: 'M5 5l14 14M19 5L5 19',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  list: 'M4 6h16M4 12h16M4 18h16',
+  out: 'M8 16L17 7M9 7h8v8',
+  chevron: 'M6 9l6 6 6-6',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+}
+export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="square" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  )
+}
+
+// Мелкие исходники не растягиваем: лучше меньше, но чётко.
+export function Photo({ src, width, alt, sku, eager }: { src: string | null; width: number; alt: string; sku: string | null; eager?: boolean }) {
+  if (!src) return <span className="nophoto">{sku ?? 'без фото'}</span>
+  return <img src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" style={width < 200 ? { maxWidth: width * 1.7 } : undefined} />
+}
+
+// Боковая панель: Esc и клик по фону закрывают, фокус не убегает на страницу.
+export function Drawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current!
+    d.showModal()
+    document.documentElement.style.overflow = 'hidden'
+    return () => { document.documentElement.style.overflow = '' }
+  }, [])
+  return (
+    <dialog ref={ref} className="drawer" aria-label={label} onCancel={(e) => { e.preventDefault(); onClose() }} onMouseDown={(e) => { if (e.target === ref.current) onClose() }}>
+      <div className="drawer-in">
+        <button className="icon drawer-close" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
+        {children}
+      </div>
+    </dialog>
+  )
+}
