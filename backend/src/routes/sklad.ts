@@ -5,7 +5,8 @@ import { prisma } from '../db'
 import { currentVkId, isAdminVkId } from './listings'
 import { getIndex, dropIndex } from '../sheets/catalog'
 import { findMissingPhotos } from '../sheets/photos'
-import { busy, enqueue, inspect, parseLink, pickTabs, startSchedule, syncSource, withWorkbook, type Tab } from '../sheets/sync'
+import { contactUrl, parseLink, pickTabs, type Tab } from '../sheets/shared'
+import { busy, enqueue, inspect, startSchedule, syncSource, withWorkbook } from '../sheets/sync'
 
 // «Наличие» (/sklad): поиск по таблицам поставщиков. Только для владельца —
 // здесь чужие цены и контакты.
@@ -71,9 +72,8 @@ export async function skladRoutes(app: FastifyInstance) {
     const data: Prisma.SheetSourceUpdateInput = {}
     if (typeof b.name === 'string' && b.name.trim()) data.name = b.name.trim().slice(0, 80)
     if (b.contact !== undefined) {
-      const c = (b.contact ?? '').trim()
-      const url = !c ? null : /^https?:\/\//i.test(c) ? c : /^@/.test(c) ? `https://t.me/${c.slice(1)}` : `https://${c}`
-      if (url && !/^https?:\/\/[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(url)) return reply.code(400).send({ error: 'нужна ссылка: vk.com/… или @ник в Telegram' })
+      const url = contactUrl(b.contact)
+      if (url === undefined) return reply.code(400).send({ error: 'нужна ссылка: vk.com/… или @ник в Telegram' })
       data.contact = url
     }
     if (typeof b.inStock === 'boolean') data.inStock = b.inStock

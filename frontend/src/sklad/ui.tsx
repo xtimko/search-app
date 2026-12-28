@@ -23,6 +23,7 @@ const PATHS: Record<string, string> = {
   list: 'M4 6h16M4 12h16M4 18h16',
   out: 'M8 16L17 7M9 7h8v8',
   chevron: 'M6 9l6 6 6-6',
+  photo: 'M3 7h4.5L9 4.5h6L16.5 7H21v12.5H3zM12 9.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
 }
 export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; size?: number }) {

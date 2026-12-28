@@ -1,15 +1,12 @@
 import { prisma } from '../db'
 import { build, dropIndex } from './catalog'
-import { keyOf } from './parse'
+import { candidates, ENOUGH, locs, pageOf, pagePhoto, RETRY_DAYS, SITEMAP } from './shared'
 import { storePhoto } from './sync'
 
 // Недостающие фото. С магазином есть договорённость на фото; берём бережно:
 // только открытая для роботов карта сайта и страницы товаров, по одной в
 // секунду, каждую модель один раз. Фото принимаем, лишь если артикул на странице
 // совпал с нашим: похожее название — это часто другая расцветка.
-const SITE = 'https://wayoff.ru/sitemap.xml'
-const ENOUGH = 300 // исходник уже такой ширины — фото не ищем
-const RETRY_DAYS = 30
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function text(url: string): Promise<string> {
@@ -18,29 +15,10 @@ async function text(url: string): Promise<string> {
 }
 
 async function productPages(): Promise<string[]> {
-  const locs = (xml: string) => [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1].trim())
-  const maps = locs(await text(SITE)).filter((u) => /sitemap-products/.test(u) && new URL(u).host === new URL(SITE).host)
+  const maps = locs(await text(SITEMAP)).filter((u) => /sitemap-products/.test(u) && new URL(u).host === new URL(SITEMAP).host)
   const out: string[] = []
   for (const map of maps) out.push(...locs(await text(map).catch(() => '')))
   return out
-}
-
-const slug = (u: string) => u.replace(/\/$/, '').split('/').pop()!.toLowerCase()
-
-// Кандидаты: артикул в адресе, иначе — самые похожие названия.
-function candidates(key: string, name: string, pages: { url: string; key: string; words: Set<string> }[]): string[] {
-  const exact = pages.filter((p) => p.key.includes(key)).slice(0, 2)
-  if (exact.length) return exact.map((p) => p.url)
-  const words = new Set(name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean))
-  if (words.size < 2) return []
-  const top: { url: string; s: number }[] = []
-  for (const p of pages) {
-    let both = 0
-    for (const w of words) if (p.words.has(w)) both++
-    const s = both / (words.size + p.words.size - both)
-    if (s >= 0.45) top.push({ url: p.url, s })
-  }
-  return top.sort((a, b) => b.s - a.s).slice(0, 3).map((t) => t.url)
 }
 
 let running = false
@@ -55,18 +33,16 @@ export async function findMissingPhotos(): Promise<{ checked: number; found: num
     const tried = new Set((await prisma.sheetProduct.findMany({ where: { photoTriedAt: { gt: since } }, select: { key: true } })).map((p) => p.key))
     const todo = (await build()).products.filter((p) => p.sku && p.k.length >= 6 && p.ps < ENOUGH && !tried.has(p.k))
     if (!todo.length) return { checked, found }
-    const pages = (await productPages()).map((url) => ({ url, key: keyOf(slug(url)), words: new Set(slug(url).split('-')) }))
+    const pages = (await productPages()).map(pageOf)
     if (!pages.length) return { checked, found }
     for (const p of todo) {
       checked++
       for (const url of candidates(p.k, p.n, pages)) {
         const started = Date.now()
         const html = await text(url).catch(() => '')
-        const skus = [...html.matchAll(/"(?:sku|mpn)"\s*:\s*"([^"]+)"/g)].map((m) => keyOf(m[1]))
-        const same = skus.includes(p.k)
-        const image = html.match(/property="og:image"\s+content="([^"]+)"/)?.[1]
+        const image = pagePhoto(html, p.k)
         let ok = false
-        if (same && image && new URL(image, url).host === new URL(url).host) {
+        if (image && new URL(image, url).host === new URL(url).host) {
           const res = await fetch(new URL(image, url), { signal: AbortSignal.timeout(20_000) }).catch(() => null)
           if (res?.ok) ok = (await storePhoto(p.k, Buffer.from(await res.arrayBuffer()), p.ps).catch(() => 0)) > 0
         }

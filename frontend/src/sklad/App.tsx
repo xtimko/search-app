@@ -1,12 +1,13 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, loadCatalog, type Catalog, type Deal, type Offer, type Product, type Supplier } from './api'
+import { ApiError, findByPhoto, loadCatalog, type Catalog, type Deal, type Offer, type Product, type Supplier } from './api'
 import { bucket, findProducts, parseQuery, sizeKey } from './search'
 import { Icon, Photo, plural, rub } from './ui'
 import { ProductPanel } from './ProductPanel'
 import { SourcesPanel } from './SourcesPanel'
+import { asBase64, usePhotoDrop, type Shot } from './photo'
 
-type Sort = 'deal' | 'cheap' | 'costly' | 'new'
-const SORTS: Record<Sort, string> = { deal: 'Сначала выгодные', cheap: 'Сначала дешёвые', costly: 'Сначала дорогие', new: 'Сначала новые' }
+type Sort = 'match' | 'deal' | 'cheap' | 'costly' | 'new'
+const SORTS: Record<Sort, string> = { match: 'Сначала похожие', deal: 'Сначала выгодные', cheap: 'Сначала дешёвые', costly: 'Сначала дорогие', new: 'Сначала новые' }
 const LETTERS = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL']
 const PAGE = 60
 
@@ -34,12 +35,20 @@ export function App() {
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('sklad_view') === 'list' ? 'list' : 'grid'))
   const input = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
+  const file = useRef<HTMLInputElement>(null)
+  const [shot, setShot] = useState<Shot | null>(null)
 
   const load = useCallback(() => {
     setError(null)
     return loadCatalog().then(setData).catch((e) => setError(e instanceof ApiError ? e : new ApiError(0, 'Не удалось загрузить каталог')))
   }, [])
   useEffect(() => { void load() }, [load])
+  // Приложение для Mac сообщает, что таблицы обновились в фоне.
+  useEffect(() => {
+    const again = () => void load()
+    addEventListener('sklad:changed', again)
+    return () => removeEventListener('sklad:changed', again)
+  }, [load])
 
   // Состояние живёт в адресе: обновление страницы и «назад» ничего не теряют.
   const url = useCallback((s: typeof f) => {
@@ -67,6 +76,16 @@ export function App() {
     return () => removeEventListener('popstate', onPop)
   }, [])
 
+  const searchPhoto = useCallback(async (f: File) => {
+    const next: Shot = { url: URL.createObjectURL(f), busy: true, error: '', match: null }
+    setShot((old) => { if (old) URL.revokeObjectURL(old.url); return next })
+    patch({ q: '', brand: '', deals: false, sort: null, open: null })
+    const done = (p: Partial<Shot>) => setShot((s) => (s?.url === next.url ? { ...s, busy: false, ...p } : s))
+    try { done({ match: await findByPhoto(await asBase64(f)) }) } catch (e) { done({ error: (e as Error).message }) }
+  }, []) // eslint-disable-line
+  const dragging = usePhotoDrop(data?.photo ? searchPhoto : null)
+  const clearShot = () => { if (shot) URL.revokeObjectURL(shot.url); setShot(null); patch({ sort: null }) }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === '/' && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); input.current?.focus(); input.current?.select() }
@@ -79,7 +98,15 @@ export function App() {
   const query = useMemo(() => parseQuery(q), [q])
   const sizes = useMemo(() => [...new Set([...f.sizes, ...query.sizes])], [f.sizes, query.sizes])
 
-  const found = useMemo(() => (data ? findProducts(data.products, query.words) : { matches: [], loose: false }), [data, query.words])
+  const found = useMemo(() => {
+    if (!data) return { matches: [], loose: false }
+    if (!shot) return findProducts(data.products, query.words)
+    // По фото: сначала пары с артикулом со снимка, дальше по убыванию сходства.
+    const score = new Map(shot.match?.similar.map((m) => [m.k, m.s]))
+    for (const k of shot.match?.exact ?? []) score.set(k, 2)
+    const { matches, loose } = findProducts(data.products.filter((p) => score.has(p.k)), query.words)
+    return { matches: matches.map(({ p }) => ({ p, score: score.get(p.k)! })), loose }
+  }, [data, query.words, shot])
 
   // Всё, кроме размера: по этому набору видно, какие размеры вообще есть.
   const pool = useMemo(() => found.matches.map(({ p, score }) => ({ p, score, offers: f.supplier ? p.o.filter((o) => o.s === f.supplier) : p.o }))
@@ -95,7 +122,7 @@ export function App() {
   }, [data])
   const inPool = useMemo(() => new Set(pool.flatMap(({ offers }) => offers.map(sizeKey))), [pool])
 
-  const sort: Sort = f.sort ?? (query.words.length || sizes.length ? 'cheap' : 'deal')
+  const sort: Sort = (f.sort === 'match' && !shot ? null : f.sort) ?? (shot ? 'match' : query.words.length || sizes.length ? 'cheap' : 'deal')
   const rows = useMemo(() => {
     const out: (Row & { score: number })[] = []
     for (const { p, offers, score } of pool) {
@@ -106,7 +133,8 @@ export function App() {
       out.push({ p, offers: fit, best, deal: p.d && dealOffer && fit.includes(dealOffer) ? p.d : null, near: false, score })
     }
     const price = (r: Row) => r.best.p ?? Infinity
-    const by: Record<Sort, (a: Row, b: Row) => number> = {
+    if (sort === 'match') return out.sort((a, b) => b.score - a.score)
+    const by: Record<Exclude<Sort, 'match'>, (a: Row, b: Row) => number> = {
       cheap: (a, b) => price(a) - price(b),
       costly: (a, b) => (b.best.p ?? -1) - (a.best.p ?? -1),
       new: (a, b) => Math.max(...b.offers.map((o) => o.t)) - Math.max(...a.offers.map((o) => o.t)) || price(a) - price(b),
@@ -133,24 +161,29 @@ export function App() {
     } else patch({ sizes: f.sizes.includes(s) ? f.sizes.filter((x) => x !== s) : [...f.sizes, s] })
   }
   const setMode = (v: 'grid' | 'list') => { setView(v); localStorage.setItem('sklad_view', v) }
-  const reset = () => { patch({ q: '', sizes: [], brand: '', supplier: 0, deals: false, sort: null }); input.current?.focus() }
+  const reset = () => { setShot(null); patch({ q: '', sizes: [], brand: '', supplier: 0, deals: false, sort: null }); input.current?.focus() }
 
   if (error && !data) return <Gate error={error} retry={load} />
 
-  const filtered = f.q || f.sizes.length || f.brand || f.supplier || f.deals
+  const filtered = shot || f.q || f.sizes.length || f.brand || f.supplier || f.deals
   return (
     <>
       <header className="top">
         <div className="bar">
+          {shot && <span className="shot"><img src={shot.url} alt="Фото для поиска" /><button className="icon" onClick={clearShot} aria-label="Убрать фото"><Icon name="close" /></button></span>}
           <label className="search">
             <span className="sr">Поиск</span>
             <input
               ref={input} type="text" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} autoFocus={matchMedia('(hover: hover)').matches}
-              placeholder="Модель, артикул, размер" value={f.q} onChange={(e) => patch({ q: e.target.value })}
+              placeholder={shot ? 'Уточнить: размер, модель' : 'Модель, артикул, размер'} value={f.q} onChange={(e) => patch({ q: e.target.value })}
               onKeyDown={(e) => { if (e.key === 'Escape') patch({ q: '' }); if (e.key === 'Enter') e.currentTarget.blur() }}
             />
           </label>
           {f.q && <button className="icon" onClick={() => { patch({ q: '' }); input.current?.focus() }} aria-label="Очистить поиск"><Icon name="close" /></button>}
+          {data?.photo && <>
+            <button className="link" onClick={() => file.current?.click()} aria-label="Найти по фото" title="Или перетащи фото в окно, или вставь ⌘V"><Icon name="photo" size={20} /><span className="wide">По фото</span></button>
+            <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void searchPhoto(f) }} />
+          </>}
           <button className="link" onClick={() => setSourcesOpen(true)}>Таблицы</button>
         </div>
         <SizeRow sizes={sizeRow} chosen={sizes} available={inPool} onToggle={toggleSize} />
@@ -158,12 +191,12 @@ export function App() {
 
       <main>
         <div className="tools">
-          <p className="count" role="status">{!data ? 'Загружаю' : rows.length ? plural(rows.length, 'модель', 'модели', 'моделей') : ''}</p>
+          <p className="count" role="status">{!data ? 'Загружаю' : shot?.busy ? 'Ищу по фото' : rows.length ? plural(rows.length, 'модель', 'модели', 'моделей') : ''}</p>
           <div className="filters">
           <button className="toggle" aria-pressed={f.deals} onClick={() => patch({ deals: !f.deals })}>Выгодные</button>
           <Select label="Бренд" value={f.brand} onChange={(v) => patch({ brand: v })} options={[['', 'Бренд'], ...brands.map(([b, n]): [string, string] => [b, `${b} (${n})`])]} />
           <Select label="Продавец" value={String(f.supplier || '')} onChange={(v) => patch({ supplier: Number(v) })} options={[['', 'Продавец'], ...(data?.sources ?? []).map((s): [string, string] => [String(s.id), s.name])]} />
-          <Select label="Порядок" value={sort} onChange={(v) => patch({ sort: v as Sort })} options={Object.entries(SORTS)} quiet />
+          <Select label="Порядок" value={sort} onChange={(v) => patch({ sort: v as Sort })} options={Object.entries(SORTS).filter(([k]) => k !== 'match' || shot)} quiet />
           </div>
           <div className="views" role="group" aria-label="Вид">
             <button className="icon" aria-pressed={view === 'grid'} aria-label="Плитка" onClick={() => setMode('grid')}><Icon name="grid" /></button>
@@ -171,11 +204,12 @@ export function App() {
           </div>
         </div>
 
-        {found.loose && rows.length > 0 && <p className="hint">Точного совпадения нет. Ближайшее по запросу «{f.q.trim()}»:</p>}
+        {shot && !shot.busy && <p className="hint" role="status">{shotText(shot)}</p>}
+        {found.loose && !shot && rows.length > 0 && <p className="hint">Точного совпадения нет. Ближайшее по запросу «{f.q.trim()}»:</p>}
 
-        {!data ? <Skeleton /> : data.products.length === 0 ? (
+        {!data || shot?.busy ? <Skeleton /> : data.products.length === 0 ? (
           <Empty title="Здесь появится наличие" text="Добавь ссылки на таблицы продавцов. Модели, размеры, цены и фото загрузятся сами."><button className="solid" onClick={() => setSourcesOpen(true)}>Добавить таблицы</button></Empty>
-        ) : rows.length === 0 ? (
+        ) : shot?.error ? null : rows.length === 0 ? (
           pool.length > 0 && sizes.length > 0 ? (
             <Empty title={`Нет в размере ${sizes.join(', ')}`} text={`В других размерах есть ${plural(pool.length, 'модель', 'модели', 'моделей')}: ${sizeRow.filter((s) => inPool.has(s)).join(', ') || 'размер в таблице не указан'}.`}>
               <button className="solid" onClick={() => patch({ sizes: [], q: f.q.split(/\s+/).filter((t) => !parseQuery(t).sizes.length).join(' ') })}>Показать все размеры</button>
@@ -194,8 +228,16 @@ export function App() {
 
       {opened && <ProductPanel key={opened.k} p={opened} suppliers={suppliers} sizes={sizes} onClose={close} onSaved={load} />}
       {sourcesOpen && <SourcesPanel onClose={() => setSourcesOpen(false)} onChanged={load} />}
+      {dragging && <div className="drop"><p>Отпусти фото, найду такую же пару</p></div>}
     </>
   )
+}
+
+function shotText({ match, error }: Shot): string {
+  if (error) return `Не получилось найти по фото: ${error}.`
+  if (match?.exact.length) return 'Артикул на фото прочитал, эта пара первая. Дальше похожие.'
+  if (match?.sku) return `На фото артикул ${match.sku}, такой пары сейчас ни у кого нет. Вот похожие.`
+  return 'Самые похожие сверху. Расцветку сверь глазами, близкие могу перепутать.'
 }
 
 const weight = (r: Row) => (r.deal ? r.deal.pct + (r.deal.why === 'line' ? 0 : 100) : 0)

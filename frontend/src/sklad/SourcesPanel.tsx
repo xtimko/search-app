@@ -38,7 +38,7 @@ export function SourcesPanel({ onClose, onChanged }: { onClose: () => void; onCh
       <form className="add" onSubmit={(e) => { e.preventDefault(); void add() }}>
         <label htmlFor="links">Ссылки на Google Таблицы</label>
         <textarea id="links" rows={3} value={links} onChange={(e) => setLinks(e.target.value)} placeholder="Можно вставить сразу несколько" disabled={adding} />
-        <button className="solid" disabled={adding || !links.trim()}>{adding ? 'Загружаю, это до минуты' : 'Добавить'}</button>
+        <button className="solid" disabled={adding || !links.trim()}>{adding ? 'Загружаю, это минута-две' : 'Добавить'}</button>
       </form>
       {report.length > 0 && <ul className="report" role="status">{report.map((r, i) => <li key={i}>{r.ok ? 'Готово. ' : 'Не вышло. '}{r.message}</li>)}</ul>}
       {error && <p className="error" role="alert">{error}</p>}

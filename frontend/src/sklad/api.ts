@@ -5,7 +5,8 @@ export interface Product {
   w: string; p: string | null; ps: number; r: number | null; o: Offer[]; d?: Deal
 }
 export interface Supplier { id: number; name: string; contact: string | null; url: string; checkedAt: string | null; changedAt: string | null }
-export interface Catalog { sources: Supplier[]; products: Product[] }
+export interface Catalog { sources: Supplier[]; products: Product[]; photo?: boolean } // photo — доступен поиск по фото (приложение для Mac)
+export interface PhotoMatch { exact: string[]; sku: string | null; similar: { k: string; s: number }[] }
 
 export interface Tab { gid: string; name: string }
 export interface Source {
@@ -33,3 +34,4 @@ export const removeSource = (id: number) => call(`/sources/${id}`, 'DELETE')
 export const syncSource = (id: number) => call(`/sources/${id}/sync`, 'POST', {})
 export const loadTabs = (id: number) => call<{ tabs: Tab[] }>(`/sources/${id}/tabs`).then((r) => r.tabs)
 export const setRetail = (key: string, retail: number | null) => call(`/products/${encodeURIComponent(key)}`, 'PATCH', { retail })
+export const findByPhoto = (image: string) => call<PhotoMatch>('/photo', 'POST', { image })

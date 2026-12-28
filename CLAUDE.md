@@ -111,15 +111,22 @@
 | — админка (доступ по роли: сессия VK ID + `ADMIN_VK_IDS`): модерация (продавцы+verified+детектор клонов) + гаранты + журнал (`GET /api/admin/audit`) + справочник + карточки моделей | `backend/src/routes/admin.ts` |
 | **Раздел «Наличие» (`/sklad`)** — закрытый (только `ADMIN_VK_IDS`) поиск по Google-таблицам поставщиков, отдельный дизайн и сборка | `frontend/sklad.html`, `frontend/src/sklad/`, `backend/src/sheets/` |
 | — роуты `/api/sklad*`: каталог одним JSON (gzip+ETag), таблицы (CRUD, вкладки, обновить), ритейл | `backend/src/routes/sklad.ts` |
-| — чтение .xlsx с диска (yauzl: распаковываем только нужное) | `backend/src/sheets/xlsx.ts` |
+| — разбор .xlsx (`xlsx.ts`) и чтение zip с диска на сервере (`zip.ts`, yauzl) | `backend/src/sheets/{xlsx,zip}.ts` |
 | — разбор вкладки: колонки по заголовкам, артикул/размер/цена, привязка фото | `backend/src/sheets/parse.ts` |
 | — размеры: US→EU по брендам, трети adidas, размеры внутри названия | `backend/src/sheets/sizes.ts` |
 | — бренд, пол, чистка названий, линейки моделей | `backend/src/sheets/names.ts` |
 | — синхронизация: отпечаток по CSV → .xlsx только при изменениях, очередь, расписание 3 ч | `backend/src/sheets/sync.ts` |
 | — недостающие фото с wayoff.ru (sitemap, сверка артикула, 1 запрос/с) | `backend/src/sheets/photos.ts` |
-| — сборка каталога: склейка по артикулу + расчёт «Выгодных» | `backend/src/sheets/catalog.ts` |
+| — сборка каталога: склейка по артикулу + расчёт «Выгодных» (`assemble.ts`, чистая логика), запрос к БД и кэш (`catalog.ts`) | `backend/src/sheets/{assemble,catalog}.ts` |
+| — правила без БД и сети, общие с приложением для Mac (ссылки, вкладки, контакты, поиск фото) | `backend/src/sheets/shared.ts` |
 | — поиск в браузере: сленг, опечатки, размеры в строке | `frontend/src/sklad/search.ts` |
+| — поиск по фото: выбор, перетаскивание, ⌘V (кнопка видна, если каталог отдал `photo: true` — пока только приложение) | `frontend/src/sklad/photo.ts` |
 | — экран / карточка модели / панель таблиц / стили | `frontend/src/sklad/{App,ProductPanel,SourcesPanel,ui}.tsx`, `sklad.css` |
+| **Приложение «Наличие» для Mac** — тот же экран `/sklad` без сервера и входа; сборка `mac/build.sh` → `mac/dist/Наличие.app` | `mac/` |
+| — движок: отвечает на `/api/sklad*`, данные в одном файле (общая логика из `backend/src/sheets/`) | `mac/src/engine.ts` |
+| — окно, меню, схема `app://` / сеть, файлы, JavaScriptCore / чтение zip | `mac/Sources/{main,Engine,Zip}.swift` |
+| — фото: подготовка, вырезание из фона, отпечатки, чтение артикула (Apple Vision) / сравнение | `mac/Sources/{Images,Similar}.swift` |
+| — вкладываемый каталог (данные поставщиков, НЕ в гите) | `mac/seed/` |
 | **Схема БД** (PostgreSQL): Category(дерево), Brand, Model(+sku/status/imageUrl+паспорт: colorway/retailPrice/releaseYear/description), Listing, Seller(+verified — «официальный», защита от клонов), Favorite(«Слежу»), Conversation, Message, Deal(+guarantorId), Guarantor(проверенные гаранты), Review, Request(+Response), SearchLog, AuditLog(журнал безопасности); для `/sklad`: SheetSource, SheetItem, SheetProduct | `prisma/schema.prisma` |
 | История миграций (init + catalog_revision) | `prisma/migrations/` |
 | Seed справочника (категории + бренды + модели, с алиасами) | `prisma/seed.ts` |

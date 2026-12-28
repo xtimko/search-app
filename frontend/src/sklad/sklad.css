@@ -25,6 +25,11 @@ i { font-style: normal; color: var(--soft); font-weight: 400; }
 .link { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; transition: text-decoration-color .15s; white-space: nowrap; }
 .link:hover { text-decoration-color: var(--ink); }
 
+.shot { display: flex; align-items: center; flex: none; }
+.shot img { width: 56px; height: 56px; object-fit: cover; background: var(--tile); }
+.drop { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: var(--gut); background: rgb(255 255 255 / .94); pointer-events: none; }
+.drop p { font-size: clamp(26px, 3.4vw, 40px); letter-spacing: -.025em; line-height: 1.12; text-align: center; text-wrap: balance; }
+
 /* Ряд размеров */
 .sizes { position: relative; display: flex; justify-content: space-between; overflow-x: auto; scrollbar-width: none; padding: 0 calc(var(--gut) - 8px) 8px; min-height: 52px; }
 .sizes::-webkit-scrollbar { display: none; }
@@ -95,7 +100,8 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
 .tile.big { width: calc(100% + 56px); margin: 0 -28px; aspect-ratio: 4 / 3; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; color: var(--soft); }
 .verdict { padding: 12px 0; border-top: 1px solid var(--line); }
-.offers { width: 100%; border-collapse: collapse; border-top: 1px solid var(--ink); }
+.offers { width: 100%; border-collapse: collapse; }
+.offers thead + tbody > tr:first-child > * { border-top: 1px solid var(--ink); }
 .offers tbody { border-bottom: 1px solid var(--line); }
 .offers th, .offers td { padding: 4px 12px 4px 0; text-align: left; font-weight: 400; height: 48px; vertical-align: middle; }
 .offers th { width: 78px; font-size: 16px; white-space: nowrap; }
@@ -139,6 +145,8 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
 
 @media (max-width: 720px) {
   .bar { padding-top: 4px; gap: 4px; }
+  .bar .link { min-width: 44px; justify-content: center; margin-left: 4px; }
+  .bar .wide { display: none; }
   .tools { padding: 2px 0 10px; justify-content: space-between; }
   .filters { order: 3; width: calc(100% + 2 * var(--gut)); margin: 0 calc(-1 * var(--gut)); padding: 0 var(--gut); overflow-x: auto; scrollbar-width: none; }
   .filters::-webkit-scrollbar { display: none; }

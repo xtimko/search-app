@@ -10,6 +10,8 @@ import type { SheetSource } from '@prisma/client'
 import { prisma } from '../db'
 import { UPLOAD_DIR } from '../routes/upload'
 import { Workbook } from './xlsx'
+import { DiskZip } from './zip'
+import { base, parseTabs, PHOTO_HOSTS, type Tab } from './shared'
 import { parseSheet, type ParsedItem, type PhotoRef } from './parse'
 import { dropIndex } from './catalog'
 import { findMissingPhotos } from './photos'
@@ -17,19 +19,10 @@ import { findMissingPhotos } from './photos'
 // Синхронизация таблиц. Дёшево: сначала сверяем отпечаток лёгкой CSV-выгрузки и
 // качаем тяжёлый .xlsx с фото, только если содержимое действительно изменилось.
 
-export interface Tab { gid: string; name: string }
+export type DiskWorkbook = Workbook<DiskZip>
 const MAX_XLSX = 200 * 1024 * 1024
 const PHOTO_DIR = path.join(UPLOAD_DIR, 'sheets')
 const GOOD_PHOTO = 400 // шире — лучшего не ищем
-// Фото по ссылке из ячейки берём только с известных картиночных хостов.
-const PHOTO_HOSTS = /^https:\/\/([\w-]+\.)*(tildacdn\.com|googleusercontent\.com|userapi\.com|imgur\.com|ibb\.co|postimg\.cc)\//i
-
-const base = (id: string) => `https://docs.google.com/spreadsheets/d/${id}`
-
-export function parseLink(link: string): { sheetId: string; gid: string | null } | null {
-  const id = link.match(/docs\.google\.com\/spreadsheets\/d\/([\w-]{20,})/)?.[1]
-  return id ? { sheetId: id, gid: link.match(/[#&?]gid=(\d+)/)?.[1] ?? null } : null
-}
 
 async function get(url: string, ms = 60_000): Promise<Response> {
   const res = await fetch(url, { signal: AbortSignal.timeout(ms), redirect: 'follow' })
@@ -42,11 +35,7 @@ async function get(url: string, ms = 60_000): Promise<Response> {
 // Название таблицы и список вкладок.
 export async function inspect(sheetId: string): Promise<{ title: string; tabs: Tab[] }> {
   const html = await (await get(`${base(sheetId)}/htmlview`)).text()
-  const unescape = (s: string) => s.replace(/\\x([0-9a-f]{2})|\\u([0-9a-f]{4})/gi, (_, a, b) => String.fromCharCode(parseInt(a ?? b, 16))).replace(/\\(.)/g, '$1')
-  const tabs = [...html.matchAll(/items\.push\(\{name: "((?:[^"\\]|\\.)*)".*?gid: "(\d+)"/g)].map((m) => ({ name: unescape(m[1]), gid: m[2] }))
-  const title = (html.match(/<title>([^<]*)/)?.[1] ?? 'Таблица').replace(/ - Google.*$/, '').trim()
-  if (!tabs.length) throw new Error('не удалось прочитать вкладки таблицы')
-  return { title, tabs }
+  return parseTabs(html)
 }
 
 async function fingerprint(sheetId: string, tabs: Tab[]): Promise<string> {
@@ -55,7 +44,7 @@ async function fingerprint(sheetId: string, tabs: Tab[]): Promise<string> {
   return h.digest('hex')
 }
 
-export async function withWorkbook<T>(sheetId: string, fn: (wb: Workbook) => Promise<T>): Promise<T> {
+export async function withWorkbook<T>(sheetId: string, fn: (wb: DiskWorkbook) => Promise<T>): Promise<T> {
   const file = path.join(os.tmpdir(), `sheet-${crypto.randomUUID()}.xlsx`)
   try {
     const res = await get(`${base(sheetId)}/export?format=xlsx`, 300_000)
@@ -64,27 +53,14 @@ export async function withWorkbook<T>(sheetId: string, fn: (wb: Workbook) => Pro
       transform(chunk: Buffer, _enc, cb) { size += chunk.length; cb(size > MAX_XLSX ? new Error('таблица больше 200 МБ') : null, chunk) },
     })
     await pipeline(Readable.fromWeb(res.body as never), limit, createWriteStream(file))
-    const wb = await Workbook.open(file)
-    try { return await fn(wb) } finally { wb.close() }
+    const zip = await DiskZip.open(file)
+    try { return await fn(new Workbook(zip)) } finally { zip.close() }
   } finally {
     await rm(file, { force: true })
   }
 }
 
-// Какие вкладки брать у новой таблицы: со стоком, но не с внутренним учётом.
-export async function pickTabs(wb: Workbook, tabs: Tab[], linked: string | null): Promise<Tab[]> {
-  const good: Tab[] = []
-  for (const sheet of await wb.sheets(tabs.map((t) => t.name))) {
-    const tab = tabs.find((t) => t.name.trim() === sheet.name.trim())
-    const p = parseSheet(sheet)
-    if (tab && p.items.length && !p.ledger && !/брак|архив|бухг|долг|найд|вопрос/i.test(sheet.name)) good.push(tab)
-  }
-  const main = tabs.find((t) => t.gid === linked)
-  if (main && !good.includes(main) && !good.length) good.push(main)
-  return good
-}
-
-export async function syncSource(source: SheetSource, opts: { force?: boolean; wb?: Workbook } = {}): Promise<void> {
+export async function syncSource(source: SheetSource, opts: { force?: boolean; wb?: DiskWorkbook } = {}): Promise<void> {
   const tabs = source.tabs as unknown as Tab[]
   try {
     if (!tabs.length) throw new Error('не выбрана ни одна вкладка')
@@ -93,7 +69,7 @@ export async function syncSource(source: SheetSource, opts: { force?: boolean; w
       await prisma.sheetSource.update({ where: { id: source.id }, data: { checkedAt: new Date() } })
       return dropIndex()
     }
-    const run = async (wb: Workbook) => {
+    const run = async (wb: DiskWorkbook) => {
       const items: ParsedItem[] = []
       const photos: PhotoRef[] = []
       for (const sheet of await wb.sheets(tabs.map((t) => t.name))) {
@@ -130,7 +106,7 @@ async function saveItems(sourceId: number, items: ParsedItem[]) {
   ])
 }
 
-async function savePhotos(wb: Workbook, refs: PhotoRef[]) {
+async function savePhotos(wb: DiskWorkbook, refs: PhotoRef[]) {
   const have = new Map((await prisma.sheetProduct.findMany({ select: { key: true, photoSize: true } })).map((p) => [p.key, p.photoSize]))
   const done = new Set<string>()
   // Сначала надёжно привязанные фото, «свисающие» — только если других нет.
@@ -139,7 +115,7 @@ async function savePhotos(wb: Workbook, refs: PhotoRef[]) {
     if (done.has(ref.key) || known >= GOOD_PHOTO || (ref.loose && known > 0)) continue
     done.add(ref.key)
     try {
-      const buf = ref.media ? await wb.read(ref.media) : await download(ref.url!)
+      const buf = ref.media ? await wb.zip.read(ref.media) : await download(ref.url!)
       if (!buf) continue
       const width = await storePhoto(ref.key, buf, known)
       if (width) have.set(ref.key, width)
