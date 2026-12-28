@@ -1,6 +1,6 @@
 import { prisma } from '../db'
 import { build, dropIndex } from './catalog'
-import { candidates, ENOUGH, locs, pageOf, pagePhoto, RETRY_DAYS, SITEMAP } from './shared'
+import { brandPhotos, candidates, ENOUGH, locs, pageOf, pagePhoto, RETRY_DAYS, SITEMAP } from './shared'
 import { storePhoto } from './sync'
 
 // Недостающие фото. С магазином есть договорённость на фото; берём бережно:
@@ -33,11 +33,15 @@ export async function findMissingPhotos(): Promise<{ checked: number; found: num
     const tried = new Set((await prisma.sheetProduct.findMany({ where: { photoTriedAt: { gt: since } }, select: { key: true } })).map((p) => p.key))
     const todo = (await build()).products.filter((p) => p.sku && p.k.length >= 6 && p.ps < ENOUGH && !tried.has(p.k))
     if (!todo.length) return { checked, found }
-    const pages = (await productPages()).map(pageOf)
-    if (!pages.length) return { checked, found }
+    const pages = (await productPages().catch(() => [])).map(pageOf)
     for (const p of todo) {
       checked++
-      for (const url of candidates(p.k, p.n, pages)) {
+      let official = false
+      for (const url of brandPhotos(p.b, p.sku!)) {
+        const res = await fetch(url, { signal: AbortSignal.timeout(20_000) }).catch(() => null)
+        if (res?.ok && (await storePhoto(p.k, Buffer.from(await res.arrayBuffer()), p.ps).catch(() => 0)) > 0) { official = true; found++; break }
+      }
+      for (const url of official ? [] : candidates(p.k, p.n, pages)) {
         const started = Date.now()
         const html = await text(url).catch(() => '')
         const image = pagePhoto(html, p.k)

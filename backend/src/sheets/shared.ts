@@ -43,7 +43,23 @@ export function contactUrl(raw: string | null): string | null | undefined {
   return url && !/^https?:\/\/[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(url) ? undefined : url
 }
 
-// --- Недостающие фото: страницы магазина, с которым есть договорённость
+// --- Недостающие фото
+// Официальные картинки брендов: адрес строится из артикула, поэтому расцветка
+// всегда та. На незнакомый артикул эти серверы отвечают ошибкой, а не заглушкой.
+export function brandPhotos(brand: string | null, sku: string): string[] {
+  const s = sku.trim().toUpperCase()
+  const code = s.replace(/[^A-Z0-9]/g, '')
+  if (brand === 'New Balance') return [`https://nb.scene7.com/is/image/NB/${code.toLowerCase()}_nb_02_i?wid=1000&fmt=jpeg`]
+  if (brand === 'UGG' && /^\d+K?-[A-Z]+$/.test(s)) return [`https://dms.deckers.com/ugg/image/upload/w_1000,f_jpg/v1/${s}_1.png`]
+  if (brand === 'Coach' && /^\w+-\w+$/.test(s)) return [`https://coach.scene7.com/is/image/Coach/${s.toLowerCase().replace('-', '_')}_a0?wid=1000&fmt=jpeg`]
+  if (brand === 'Under Armour' && /^\d{7}-\d{3}$/.test(s)) return [`https://underarmour.scene7.com/is/image/Underarmour/${s}_DEFAULT?wid=1000&fmt=jpeg`]
+  if (brand === 'Puma' && /^\d{6}-\d{2}$/.test(s)) return [`https://images.puma.com/image/upload/f_jpg,b_rgb:ffffff,w_1000,h_1000/global/${s.replace('-', '/')}/sv01/fnd/EEA/fmt/png`]
+  if (brand === 'Crocs' && /^\d{6}-\w{3}$/.test(s)) return [`https://media.crocs.com/images/t_pdphero/f_auto%2Cq_auto/products/${s.replace('-', '_')}_ALT100/crocs`]
+  if (brand === 'Longchamp') return [code, code.startsWith('L') ? code.slice(1) : `L${code}`].map((c) => `https://www.longchamp.com/dw/image/v2/BCVX_PRD/on/demandware.static/-/Sites-LC-master-catalog/default/images/DIS/${c}_0.png?sw=1000`)
+  return []
+}
+
+// Остальное — страницы магазина, с которым есть договорённость.
 export const SITEMAP = 'https://wayoff.ru/sitemap.xml'
 export const ENOUGH = 300 // исходник уже такой ширины — фото не ищем
 export const RETRY_DAYS = 30

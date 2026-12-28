@@ -1,6 +1,6 @@
 import { assemble, type ExtraRow, type ItemRow } from '../../backend/src/sheets/assemble'
 import { keyOf, parseSheet, type ParsedItem, type PhotoRef } from '../../backend/src/sheets/parse'
-import { base, candidates, contactUrl, ENOUGH, locs, pageOf, pagePhoto, parseLink, parseTabs, PHOTO_HOSTS, pickTabs, RETRY_DAYS, SITEMAP, type Tab } from '../../backend/src/sheets/shared'
+import { base, brandPhotos, candidates, contactUrl, ENOUGH, locs, pageOf, pagePhoto, parseLink, parseTabs, PHOTO_HOSTS, pickTabs, RETRY_DAYS, SITEMAP, type Tab } from '../../backend/src/sheets/shared'
 import { Workbook, type Zip } from '../../backend/src/sheets/xlsx'
 
 // Движок приложения для Mac. Отвечает на те же адреса /api/sklad*, что и сервер,
@@ -134,6 +134,7 @@ function enqueue(id: number, force = false) {
 const EVERY = 3 * 60 * 60 * 1000
 function tick(all: boolean) {
   for (const s of db.sources) if (s.inStock && (all || !s.checkedAt || Date.now() - s.checkedAt.getTime() > EVERY)) enqueue(s.id)
+  if (!busy.size) void findPhotos().catch(() => {}) // таблицы свежие — фото всё равно доищем
 }
 
 // --- Недостающие фото: по одной странице в секунду, каждую модель раз в месяц
@@ -152,11 +153,14 @@ async function findPhotos() {
     const site = hostOf(SITEMAP)
     const urls: string[] = []
     for (const map of locs(await get(SITEMAP)).filter((u) => /sitemap-products/.test(u) && hostOf(u) === site)) urls.push(...locs(await get(map)))
-    if (!urls.length) return
     const pages = urls.map(pageOf)
     for (const p of todo) {
       let ok = false
-      for (const url of candidates(p.k, p.n, pages)) {
+      for (const url of brandPhotos(p.b, p.sku!)) {
+        const got = ok ? null : await host.webPhoto(url, p.ps, true)
+        if (got) { Object.assign(extra(p.k), { photo: got.photo, photoSize: got.width }); ok = true; found++ }
+      }
+      for (const url of ok ? [] : candidates(p.k, p.n, pages)) {
         const image = pagePhoto(await get(url), p.k)
         const full = image?.startsWith('/') ? `https://${site}${image}` : image
         const got = full && hostOf(full) === site ? await host.webPhoto(full, p.ps, true) : null

@@ -73,6 +73,7 @@ export function parseSheet(sheet: Sheet, skip: string[] = []): ParsedSheet {
     if (cells.size === 1 && get('section')) { section = get('section')!; continue }
 
     let sku = get('sku') ?? null
+    if (sku && /^\d\.\d+E\d+$/.test(sku)) sku = String(Number(sku)) // длинный номер Google хранит как 3.4175089504E10
     if (sku && !/\d/.test(sku)) sku = null // «-», «LV» — не артикул
     // Объединённые ячейки: артикул написан один раз на несколько размеров.
     if (sku) lastSku = sku
