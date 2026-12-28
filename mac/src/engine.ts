@@ -23,7 +23,7 @@ declare const host: {
   changed(): void
 }
 
-interface Source { id: number; name: string; contact: string | null; sheetId: string; tabs: Tab[]; inStock: boolean; skip: string[]; hash: string | null; checkedAt: Date | null; changedAt: Date | null; error: string | null }
+interface Source { id: number; name: string; contact: string | null; sheetId: string; tabs: Tab[]; inStock: boolean; skip: string[]; fix?: Record<string, string>; hash: string | null; checkedAt: Date | null; changedAt: Date | null; error: string | null }
 interface Extra extends ExtraRow { photoTriedAt: number | null }
 interface Store { next: number; sources: Source[]; items: ItemRow[]; products: Record<string, Extra> }
 
@@ -78,7 +78,7 @@ async function syncSource(s: Source, opts: { force?: boolean; wb?: Book } = {}) 
         const items: ParsedItem[] = []
         const photos: PhotoRef[] = []
         for (const sheet of await wb.sheets(s.tabs.map((t) => t.name))) {
-          const p = parseSheet(sheet, s.skip)
+          const p = parseSheet(sheet, s.skip, s.fix)
           items.push(...p.items)
           photos.push(...p.photos)
         }
@@ -206,7 +206,7 @@ async function route(method: string, path: string, b: Body): Promise<unknown> {
   }
   if (kind !== 'sources') throw new Fail(404, 'нет такого адреса')
   if (!rawId) return method === 'POST' ? { results: await add(String(b.links ?? '')) } : {
-    sources: db.sources.map(({ hash: _h, ...s }) => ({ ...s, items: db.items.filter((i) => i.sourceId === s.id).length, busy: busy.has(s.id) })),
+    sources: db.sources.map(({ hash: _h, fix: _f, ...s }) => ({ ...s, items: db.items.filter((i) => i.sourceId === s.id).length, busy: busy.has(s.id) })),
   }
   const s = db.sources.find((x) => x.id === Number(rawId))
   if (!s) throw new Fail(404, 'таблица не найдена')

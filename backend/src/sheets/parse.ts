@@ -48,7 +48,11 @@ function money(s: string | undefined): number | null {
 
 const SOLD = /продан|нет в наличии|sold|заказан/i
 
-export function parseSheet(sheet: Sheet, skip: string[] = []): ParsedSheet {
+// Исправленный артикул для конкретной строки: «артикул|название» → верный.
+// Название в ключе нужно, чтобы правило не задело строку, которую продавец исправил сам.
+export const fixKey = (sku: string, name: string | null) => `${sku}|${name ?? ''}`.toLowerCase()
+
+export function parseSheet(sheet: Sheet, skip: string[] = [], fix: Record<string, string> = {}): ParsedSheet {
   let head = 0
   let det = detect(new Map())
   for (const r of [...sheet.rows.keys()].slice(0, 6)) {
@@ -83,6 +87,7 @@ export function parseSheet(sheet: Sheet, skip: string[] = []): ParsedSheet {
     if (!sku && !name) continue
     const no = get('no')
     if (skip.some((x) => x === no || (sku && x === sku))) continue
+    if (sku) sku = fix[fixKey(sku, name)] ?? sku
 
     const fromName = name && !roles.has('size') ? sizeFromName(name) : null
     if (fromName) name = fromName.name
