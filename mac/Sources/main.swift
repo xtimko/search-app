@@ -3,7 +3,7 @@ import WebKit
 
 // Окно «Наличие». Страница та же, что на сайте, но работает без сервера:
 // адреса app://sklad/… обслуживает само приложение.
-final class App: NSObject, NSApplicationDelegate, WKURLSchemeHandler, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+final class App: NSObject, NSApplicationDelegate, WKURLSchemeHandler, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
     private var window: NSWindow!
     private var web: WKWebView!
     private var engine: Engine!
@@ -26,6 +26,7 @@ final class App: NSObject, NSApplicationDelegate, WKURLSchemeHandler, WKUIDelega
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(self, forURLScheme: "app")
         config.userContentController.add(self, name: "copy")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "image")
         config.userContentController.addUserScript(WKUserScript(source: "Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{webkit.messageHandlers.copy.postMessage(String(t))}}})", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = self
@@ -119,6 +120,30 @@ final class App: NSObject, NSApplicationDelegate, WKURLSchemeHandler, WKUIDelega
         guard let text = m.body as? String else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    // Карточка для истории: сохранить, скопировать или отправить по AirDrop. Ответ false — человек передумал.
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let b = m.body as? [String: String], let name = b["name"], let png = b["data"].flatMap({ Data(base64Encoded: $0) }) else { return replyHandler(nil, "картинка не собралась") }
+        switch b["action"] {
+        case "copy":
+            NSPasteboard.general.clearContents()
+            replyHandler(NSPasteboard.general.setData(png, forType: .png), nil)
+        case "save":
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.png]
+            panel.nameFieldStringValue = name
+            panel.beginSheetModal(for: window) {
+                guard $0 == .OK, let to = panel.url else { return replyHandler(false, nil) }
+                do { try png.write(to: to, options: .atomic); replyHandler(true, nil) } catch { replyHandler(nil, error.localizedDescription) }
+            }
+        case "airdrop":
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent((name as NSString).lastPathComponent)
+            guard (try? png.write(to: file, options: .atomic)) != nil, let drop = NSSharingService(named: .sendViaAirDrop), drop.canPerform(withItems: [file]) else { return replyHandler(nil, "AirDrop сейчас недоступен, сохрани картинку") }
+            drop.perform(withItems: [file])
+            replyHandler(true, nil)
+        default: replyHandler(nil, "неизвестное действие")
+        }
     }
 
     // --- Меню

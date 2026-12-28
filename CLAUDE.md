@@ -121,7 +121,9 @@
 | — правила без БД и сети, общие с приложением для Mac (ссылки, вкладки, контакты, поиск фото) | `backend/src/sheets/shared.ts` |
 | — поиск в браузере: сленг, опечатки, размеры в строке | `frontend/src/sklad/search.ts` |
 | — поиск по фото: выбор, перетаскивание, ⌘V (кнопка видна, если каталог отдал `photo: true` — пока только приложение) | `frontend/src/sklad/photo.ts` |
+| — карточка для истории 1080×1920: рисование и вывод файла (`story.ts`), окно с наценкой и выбором размеров (`StoryPanel.tsx`), знак Concierge (`logo.svg`) | `frontend/src/sklad/{story.ts,StoryPanel.tsx,logo.svg}` |
 | — экран / карточка модели / панель таблиц / стили | `frontend/src/sklad/{App,ProductPanel,SourcesPanel,ui}.tsx`, `sklad.css` |
+| Логотип Concierge (сервис владельца): SVG + PNG чёрный и белый | `docs/brand/` |
 | **Приложение «Наличие» для Mac** — тот же экран `/sklad` без сервера и входа; сборка `mac/build.sh` → `mac/dist/Наличие.app` | `mac/` |
 | — движок: отвечает на `/api/sklad*`, данные в одном файле (общая логика из `backend/src/sheets/`) | `mac/src/engine.ts` |
 | — окно, меню, схема `app://` / сеть, файлы, JavaScriptCore / чтение zip | `mac/Sources/{main,Engine,Zip}.swift` |

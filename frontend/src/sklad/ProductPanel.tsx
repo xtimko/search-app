@@ -3,9 +3,11 @@ import { setRetail, type Offer, type Product, type Supplier } from './api'
 import { sizeKey } from './search'
 import { ago, Drawer, Icon, Photo, rub } from './ui'
 import { dealText } from './App'
+import { StoryPanel } from './StoryPanel'
 
 export function ProductPanel({ p, suppliers, sizes, onClose, onSaved }: { p: Product; suppliers: Map<number, Supplier>; sizes: string[]; onClose: () => void; onSaved: () => void }) {
   const [toast, setToast] = useState('')
+  const [story, setStory] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const say = (t: string) => { setToast(t); clearTimeout(timer.current); timer.current = setTimeout(() => setToast(''), 2600) }
   const copy = (text: string, done: string) => navigator.clipboard.writeText(text).then(() => say(done), () => say('Браузер не дал скопировать'))
@@ -26,9 +28,11 @@ export function ProductPanel({ p, suppliers, sizes, onClose, onSaved }: { p: Pro
     window.open(s.contact, '_blank', 'noopener')
   }
 
+  if (story) return <StoryPanel p={p} suppliers={suppliers} sizes={sizes} onBack={() => setStory(false)} />
+
   return (
     <Drawer label={p.n} onClose={onClose}>
-      <div className="tile big"><Photo src={p.p} width={p.ps} alt={p.n} sku={null} eager />{!p.p && <span className="nophoto">фото нет</span>}</div>
+      <div className="tile big"><Photo src={p.p} width={p.ps} alt={p.n} sku={null} eager />{!p.p && <span className="nophoto">фото нет</span>}<button className="icon make-story" onClick={() => setStory(true)} aria-label="Карточка для истории" title="Карточка для истории"><Icon name="story" size={20} /></button></div>
       <h2>{p.n}</h2>
       <p className="facts">
         {p.sku && <button className="link" onClick={() => copy(p.sku!, 'Артикул скопирован')} title="Скопировать артикул">{p.sku} <Icon name="copy" size={13} /></button>}

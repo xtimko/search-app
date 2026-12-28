@@ -24,6 +24,7 @@ const PATHS: Record<string, string> = {
   out: 'M8 16L17 7M9 7h8v8',
   chevron: 'M6 9l6 6 6-6',
   photo: 'M3 7h4.5L9 4.5h6L16.5 7H21v12.5H3zM12 9.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z',
+  story: 'M14.08 3.66A8.6 8.6 0 0 1 20.27 14.37M18.19 17.97A8.6 8.6 0 0 1 5.81 17.97M3.73 14.37A8.6 8.6 0 0 1 9.92 3.66M12 8.6v6.8M8.6 12h6.8',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
 }
 export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; size?: number }) {
@@ -41,7 +42,7 @@ export function Photo({ src, width, alt, sku, eager }: { src: string | null; wid
 }
 
 // Боковая панель: Esc и клик по фону закрывают, фокус не убегает на страницу.
-export function Drawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function Drawer({ label, onClose, wide, children }: { label: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current!
@@ -50,7 +51,7 @@ export function Drawer({ label, onClose, children }: { label: string; onClose: (
     return () => { document.documentElement.style.overflow = '' }
   }, [])
   return (
-    <dialog ref={ref} className="drawer" aria-label={label} onCancel={(e) => { e.preventDefault(); onClose() }} onMouseDown={(e) => { if (e.target === ref.current) onClose() }}>
+    <dialog ref={ref} className={wide ? 'drawer wide-drawer' : 'drawer'} aria-label={label} onCancel={(e) => { e.preventDefault(); onClose() }} onMouseDown={(e) => { if (e.target === ref.current) onClose() }}>
       <div className="drawer-in">
         <button className="icon drawer-close" onClick={onClose} aria-label="Закрыть"><Icon name="close" /></button>
         {children}

@@ -119,6 +119,40 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
 .toast { position: sticky; bottom: 20px; width: fit-content; margin: 0 auto; padding: 12px 18px; background: var(--ink); color: var(--paper); opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s var(--ease); pointer-events: none; }
 .toast.on { opacity: 1; transform: none; }
 
+/* Карточка для истории */
+.make-story { position: absolute; right: 16px; bottom: 16px; width: 40px; height: 40px; border: 1px solid var(--line); color: var(--soft); transition: color .15s, background .15s; }
+.make-story:hover { color: var(--ink); background: var(--paper); }
+.wide-drawer { width: min(1040px, 100vw); }
+.wide-drawer .drawer-in { padding: 0; }
+.wide-drawer .drawer-close { margin-right: 14px; }
+.story { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); }
+.story-view { position: sticky; top: 0; height: 100dvh; display: grid; place-items: center; padding: 28px; background: #e9e9e7; }
+.story-view canvas { display: block; max-width: 100%; max-height: calc(100dvh - 56px); background: var(--paper); }
+.story-form { padding: 0 28px; }
+.story-head { position: sticky; top: 0; z-index: 1; padding: 8px 0; background: var(--paper); }
+.markup { display: flex; align-items: center; gap: 0 18px; border: 0; margin-top: 4px; }
+.markup legend, .story-pick h3 { font-size: 20px; font-weight: 500; letter-spacing: -.015em; }
+.markup input { width: 150px; height: 48px; font-size: 28px; letter-spacing: -.02em; border-bottom: 1px solid var(--ink); }
+.markup input:focus { outline: none; box-shadow: 0 1px 0 var(--ink); }
+.markup input::placeholder { color: #8a8a8a; }
+.markup .toggle { min-width: 32px; font-size: 20px; color: var(--soft); }
+.markup .toggle[aria-pressed='true'] { color: var(--ink); }
+.markup + p { margin-top: 10px; min-height: 40px; }
+.story-warn { font-weight: 600; color: #a4161a; }
+.story-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin-top: 16px; }
+.story-pick h3 { margin-right: auto; }
+.offers.story-offers th { width: 92px; }
+.offers.story-offers td:last-child { width: 118px; }
+.story-offers td input { width: 100%; height: 34px; text-align: right; font-size: 16px; font-weight: 600; border-bottom: 1px solid var(--line); }
+.story-offers td input:focus { border-color: var(--ink); outline: none; }
+.story-text { display: grid; gap: 16px; margin: 28px 0 8px; }
+.story-text label { font-size: 13px; color: var(--soft); }
+.story-text textarea { display: block; width: 100%; margin-top: 4px; font-size: 16px; line-height: 1.35; color: var(--ink); border-bottom: 1px solid var(--line); resize: none; field-sizing: content; }
+.story-text textarea:focus { border-color: var(--ink); outline: none; }
+.story-send { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 16px -28px 0; padding: 14px 28px calc(14px + env(safe-area-inset-bottom)); background: var(--paper); border-top: 1px solid var(--line); }
+.story-send p { width: 100%; color: var(--soft); }
+.story-send p:not(:empty) { padding-top: 6px; }
+
 /* Таблицы */
 .add { display: grid; gap: 8px; margin: 20px 0; justify-items: start; }
 .add textarea { width: 100%; border: 1px solid var(--line); padding: 12px; font-size: 16px; resize: vertical; }
@@ -162,5 +196,10 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
   .drawer-in { padding-inline: 18px; }
   .tile.big { width: calc(100% + 36px); margin: 0 -18px; }
   .drawer-close { margin-right: -8px; }
+  .story { grid-template-columns: minmax(0, 1fr); }
+  .story-view { position: static; height: auto; padding: 16px; }
+  .story-view canvas { max-height: 62dvh; }
+  .story-form { padding-inline: 18px; }
+  .story-send { margin-inline: -18px; padding-inline: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
