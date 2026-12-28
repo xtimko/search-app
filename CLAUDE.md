@@ -52,7 +52,7 @@
 | — страница бренда `/brand/:id`: шапка + каталог бренда | `frontend/src/components/BrandPage.tsx` |
 | — страница продавца: разделы Сток / Добавить / Импорт, вид таблица/карточки | `frontend/src/components/SellerPage.tsx` |
 | — компактная таблица стока (инлайн: цена, размеры, продано) | `frontend/src/components/StockTable.tsx` |
-| — раздел «Профиль»: VK-карточка + профиль продавца + задел рейтинга | `frontend/src/components/ProfilePage.tsx` |
+| — `/profile` (сделки, «Слежу», рейтинг) и `/settings` (данные продавца, входы, выход) — один компонент, проп `section`; вход через меню аватара в `App.tsx` | `frontend/src/components/ProfilePage.tsx` |
 | — форма профиля продавца (карточка ↔ форма) | `frontend/src/components/ProfileForm.tsx` |
 | — админ-страница: модерация продавцов + справочник + раздел «Карточки моделей» | `frontend/src/components/AdminPage.tsx` |
 | — админ: карточки моделей (очередь модерации, правка имя/артикул/категория/алиасы/фото/паспорт) | `frontend/src/components/AdminModelCards.tsx` |

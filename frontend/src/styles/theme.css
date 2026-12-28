@@ -318,6 +318,10 @@ h1, h2, h3 { letter-spacing: -0.01em; }
 
 /* Секции */
 .section-title { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 16px; font-weight: 600; letter-spacing: -0.005em; margin: 28px 0 14px; }
+/* Пункт выпадающего меню (профиль в хедере) */
+.menu-item { display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 9px; padding: 9px 12px; font-family: inherit; font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer; transition: background 0.14s; }
+.menu-item:hover { background: var(--bg-elev); }
+
 .badge { font-size: 11px; padding: 3px 9px; border-radius: 20px; border: 1px solid var(--border-strong); color: var(--text-3); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .badge-accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
 

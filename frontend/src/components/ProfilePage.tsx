@@ -36,14 +36,14 @@ function deviceLabel(ua: string | null): string {
 }
 
 // Раздел «Профиль»: VK-аккаунт + данные продавца + сделки + рейтинг и отзывы.
-export function ProfilePage({ auth, onLogout, onOpenChat, onOpenAnalytics }: { auth: AuthUser; onLogout: () => void; onOpenChat: (chatId: number) => void; onOpenAnalytics: () => void }) {
+// section='settings' (/settings) — данные продавца, входы, выход; открывается из меню аватара.
+export function ProfilePage({ section, auth, onLogout, onOpenChat, onOpenAnalytics }: { section: 'profile' | 'settings'; auth: AuthUser; onLogout: () => void; onOpenChat: (chatId: number) => void; onOpenAnalytics: () => void }) {
   const navigate = useNavigate()
   const st = STATUS[auth.status]
   const [pub, setPub] = useState<SellerProfile | null>(null)
   const [deals, setDeals] = useState<DealFull[]>([])
   const [favs, setFavs] = useState<CatalogItem[]>([])
   const [logins, setLogins] = useState<LoginEvent[]>([])
-  const [tab, setTab] = useState<'profile' | 'settings'>('profile')
   const favVersion = useFavoritesVersion() // снял сердечко в ряду — список обновится
 
   useEffect(() => {
@@ -61,6 +61,7 @@ export function ProfilePage({ auth, onLogout, onOpenChat, onOpenAnalytics }: { a
 
   return (
     <div style={{ paddingTop: 20, maxWidth: 640 }}>
+      {section === 'settings' && <h1 className="page-title" style={{ marginBottom: 14 }}>Настройки</h1>}
       <div className="card" style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
         {auth.photo ? (
           <img src={auth.photo} alt="" style={{ width: 56, height: 56, borderRadius: '50%' }} />
@@ -80,12 +81,7 @@ export function ProfilePage({ auth, onLogout, onOpenChat, onOpenAnalytics }: { a
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, margin: '2px 0 6px' }}>
-        <button className={tab === 'profile' ? 'chip chip-active' : 'chip'} onClick={() => setTab('profile')}>Профиль</button>
-        <button className={tab === 'settings' ? 'chip chip-active' : 'chip'} onClick={() => setTab('settings')}>Настройки</button>
-      </div>
-
-      {tab === 'profile' && (<>
+      {section === 'profile' && (<>
       <div
         className="card"
         style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, cursor: 'pointer', marginTop: 14 }}
@@ -197,7 +193,7 @@ export function ProfilePage({ auth, onLogout, onOpenChat, onOpenAnalytics }: { a
       </div>
       </>)}
 
-      {tab === 'settings' && (<>
+      {section === 'settings' && (<>
       <ProfileForm />
 
       <div className="section-title">Недавние входы</div>

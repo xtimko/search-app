@@ -52,6 +52,7 @@ const TITLES: Record<string, string> = {
   '/seller': 'Мой сток — Search-app',
   '/analytics': 'Аналитика спроса — Search-app',
   '/profile': 'Профиль — Search-app',
+  '/settings': 'Настройки — Search-app',
   '/admin': 'Админ — Search-app',
 }
 
@@ -64,7 +65,7 @@ function tabFromPath(pathname: string): Tab | null {
   if (pathname.startsWith('/chats')) return 'chats'
   if (pathname.startsWith('/seller')) return 'seller'
   if (pathname.startsWith('/analytics')) return 'analytics'
-  if (pathname.startsWith('/profile')) return 'profile'
+  if (pathname.startsWith('/profile') || pathname.startsWith('/settings')) return 'profile'
   if (pathname.startsWith('/admin')) return 'admin'
   return null // /product/:id и прочее — без подсветки
 }
@@ -147,7 +148,9 @@ export default function App() {
   const [brandsOpen, setBrandsOpen] = useState(false)
   const [topBrands, setTopBrands] = useState<{ id: number; name: string }[]>([])
   const [mobileSearch, setMobileSearch] = useState(false)
+  const [userMenu, setUserMenu] = useState(false)
   const brandsRef = useRef<HTMLDivElement>(null)
+  const userMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     fetchCategories()
@@ -156,14 +159,18 @@ export default function App() {
     fetchTopBrands().then((r) => setTopBrands(r.results)).catch(() => {})
   }, [])
 
-  // Закрытие меню «Бренды» по клику вне.
+  // Закрытие меню «Бренды» и меню профиля по клику вне.
   useEffect(() => {
     function onDoc(e: MouseEvent) {
       if (brandsRef.current && !brandsRef.current.contains(e.target as Node)) setBrandsOpen(false)
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) setUserMenu(false)
     }
     document.addEventListener('mousedown', onDoc)
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
+
+  // Закрывать меню профиля при переходе на другую страницу.
+  useEffect(() => { setUserMenu(false) }, [location.pathname])
 
   // Заголовок вкладки браузера по маршруту.
   useEffect(() => {
@@ -288,24 +295,67 @@ export default function App() {
 
           <ThemeToggle />
 
-          <div style={{ flexShrink: 0 }}>
+          <div style={{ flexShrink: 0 }} ref={userMenuRef}>
             {authChecked && !authed && (
               <a className="btn btn-vk btn-sm" href={loginUrl()}>Войти</a>
             )}
             {authed && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }} onClick={() => navigate('/profile')} title="профиль">
-                {auth.photo ? (
-                  <img src={auth.photo} alt="" style={{ width: 30, height: 30, borderRadius: '50%' }} />
-                ) : (
-                  <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'var(--bg-elev)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, color: 'var(--text-2)' }}>
-                    {(auth.vkName || auth.nick).slice(0, 1).toUpperCase()}
+              <div style={{ position: 'relative' }}>
+                <button
+                  onClick={() => setUserMenu((v) => !v)}
+                  aria-expanded={userMenu}
+                  aria-label="меню профиля"
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', background: 'none', border: 'none', padding: 0, fontFamily: 'inherit', color: 'inherit' }}
+                >
+                  {auth.photo ? (
+                    <img src={auth.photo} alt="" style={{ width: 30, height: 30, borderRadius: '50%' }} />
+                  ) : (
+                    <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'var(--bg-elev)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, color: 'var(--text-2)' }}>
+                      {(auth.vkName || auth.nick).slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  {isDesktop && (
+                    <span style={{ fontSize: 13, fontWeight: 600, maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {auth.vkName || auth.nick}
+                      {auth.dev && <span className="text-3"> (dev)</span>}
+                    </span>
+                  )}
+                  <span style={{ fontSize: 9, opacity: 0.6 }}>{userMenu ? '▲' : '▼'}</span>
+                </button>
+
+                {userMenu && (
+                  <div
+                    style={{
+                      position: 'absolute', top: 'calc(100% + 8px)', right: 0, minWidth: 210, zIndex: 80,
+                      background: 'var(--bg-card)', border: '1px solid var(--border-strong)', borderRadius: 14,
+                      boxShadow: 'var(--shadow-3)', padding: 6,
+                    }}
+                  >
+                    <div style={{ padding: '8px 12px 6px' }}>
+                      <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{auth.vkName || auth.nick}</div>
+                      <div className="text-3" style={{ fontSize: 11 }}>аккаунт ВКонтакте</div>
+                    </div>
+                    <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+                    {[
+                      { label: 'Профиль', path: '/profile' },
+                      { label: 'Мой сток', path: '/seller' },
+                      { label: 'Аналитика', path: '/analytics' },
+                      { label: 'Настройки', path: '/settings' },
+                      ...(auth.isAdmin ? [{ label: 'Админ', path: '/admin' }] : []),
+                    ].map((m) => (
+                      <button key={m.path} className="menu-item" onClick={() => { setUserMenu(false); navigate(m.path) }}>
+                        {m.label}
+                      </button>
+                    ))}
+                    {!auth.dev && (
+                      <>
+                        <div style={{ height: 1, background: 'var(--border)', margin: '2px 0' }} />
+                        <button className="menu-item" style={{ color: 'var(--danger)' }} onClick={() => { setUserMenu(false); onLogout() }}>
+                          Выйти
+                        </button>
+                      </>
+                    )}
                   </div>
-                )}
-                {isDesktop && (
-                  <span style={{ fontSize: 13, fontWeight: 600, maxWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {auth.vkName || auth.nick}
-                    {auth.dev && <span className="text-3"> (dev)</span>}
-                  </span>
                 )}
               </div>
             )}
@@ -385,7 +435,8 @@ export default function App() {
             <Route path="/chats" element={<Gate authed={authed} authChecked={authChecked} what="Раздел «Чаты»">{auth && <ChatsRoute meId={auth.id} />}</Gate>} />
             <Route path="/seller" element={<Gate authed={authed} authChecked={authChecked} what="Раздел «Мой сток»"><SellerPage /></Gate>} />
             <Route path="/analytics" element={<Gate authed={authed} authChecked={authChecked} what="Аналитика спроса"><AnalyticsPage /></Gate>} />
-            <Route path="/profile" element={<Gate authed={authed} authChecked={authChecked} what="Раздел «Профиль»">{auth && <ProfilePage auth={auth} onLogout={onLogout} onOpenChat={goChat} onOpenAnalytics={() => navigate('/analytics')} />}</Gate>} />
+            <Route path="/profile" element={<Gate authed={authed} authChecked={authChecked} what="Раздел «Профиль»">{auth && <ProfilePage section="profile" auth={auth} onLogout={onLogout} onOpenChat={goChat} onOpenAnalytics={() => navigate('/analytics')} />}</Gate>} />
+            <Route path="/settings" element={<Gate authed={authed} authChecked={authChecked} what="Настройки профиля">{auth && <ProfilePage section="settings" auth={auth} onLogout={onLogout} onOpenChat={goChat} onOpenAnalytics={() => navigate('/analytics')} />}</Gate>} />
             <Route path="/admin" element={!authChecked ? PageFallback : auth?.isAdmin ? <AdminPage /> : <Navigate to="/" replace />} />
             <Route path="/privacy" element={<LegalPage doc="privacy" />} />
             <Route path="/terms" element={<LegalPage doc="terms" />} />
