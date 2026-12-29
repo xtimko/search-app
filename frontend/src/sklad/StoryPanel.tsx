@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Offer, Product, Supplier } from './api'
+import type { Deal, Offer, Product, Supplier } from './api'
 import { sizeKey } from './search'
-import { aboutOf, canAirdrop, bestPerSize, cheap, drawStory, exportStory, H, offerId, oneSize, W, withMarkup, type Markup } from './story'
+import { bestPerSize, canAirdrop, cheap, drawStory, exportStory, H, offerId, oneSize, statusOf, W, withMarkup, type Markup } from './story'
 import { Drawer, Icon, rub } from './ui'
 
-const FOOTER = 'Остальные размеры уточняйте отдельно'
+const READY = 'В наличии в Москве'
+const dealRef = (d: Deal) => `${d.why === 'retail' ? 'Ритейл' : d.why === 'market' ? 'Рыночная' : d.why === 'line' ? `${d.line} обычно` : 'У других от'} ${rub(d.ref)}`
 const digits = (s: string) => Number(s.replace(/\D/g, '')) || 0
 
 function savedMarkup(): Markup {
@@ -17,7 +18,6 @@ function savedMarkup(): Markup {
 
 export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Product; suppliers: Map<number, Supplier>; sizes: string[]; onBack: () => void }) {
   const [p] = useState(current) // таблицы могут обновиться в фоне, а карточка уже размечена
-  const sized = p.o.some((o) => !oneSize(o.z))
   const best = useMemo(() => bestPerSize(p), [p])
   const start = () => {
     const asked = best.filter((o) => sizes.includes(sizeKey(o)))
@@ -29,8 +29,10 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
   const [manual, setManual] = useState<Record<string, string>>({}) // цены, вписанные руками
   const [markup, setMarkup] = useState(savedMarkup)
   const [title, setTitle] = useState(p.n)
-  const [about, setAbout] = useState(() => aboutOf(p))
-  const [footer, setFooter] = useState(() => (sized ? localStorage.getItem('sklad_footer') ?? FOOTER : 'Наличие уточняйте отдельно'))
+  const [sku, setSku] = useState(p.sku ?? '')
+  const [ready, setReady] = useState(() => localStorage.getItem('sklad_ready') ?? READY)
+  const [ownStatus, setOwnStatus] = useState<string | null>(null)
+  const [ownDrop, setOwnDrop] = useState<boolean | null>(null)
   const [photo, setPhoto] = useState<HTMLImageElement | null>(null)
   const [note, setNote] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -40,8 +42,6 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
   useEffect(() => first.current?.focus(), []) // окно само ставит фокус на «Закрыть»
 
   useEffect(() => { localStorage.setItem('sklad_markup', JSON.stringify(markup)) }, [markup])
-  const saveFooter = (v: string) => { setFooter(v); if (sized) localStorage.setItem('sklad_footer', v) }
-
   const setSrc = (src: string) => {
     const img = new Image()
     img.onload = () => { setPhoto(img); setNote('') }
@@ -57,10 +57,20 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
   // Закупка на карточке клиента — то, что легче всего не заметить.
   const bare = picked.filter((o) => { const price = priceOf(o); return o.p && price !== null && price <= o.p }).length
 
-  const drawKey = JSON.stringify([title, about, footer, rows])
+  const status = ownStatus ?? statusOf(picked, ready)
+  const moving = picked.some((o) => o.n === 'в пути')
+  // Надпись для наличия запоминается, для пар в пути — только на эту карточку.
+  const editStatus = (v: string) => { if (moving) setOwnStatus(v); else { setOwnStatus(null); setReady(v); localStorage.setItem('sklad_ready', v) } }
+
+  // Стрелка вниз — обещание выгоды: сама включается, только если цена с наценкой ниже ориентира.
+  const low = Math.min(...rows.map((x) => x.price ?? Infinity))
+  const good = p.d ? low < p.d.ref : false
+  const drop = ownDrop ?? good
+
+  const drawKey = JSON.stringify([title, sku, status, rows, drop])
   useEffect(() => {
     let live = true
-    void drawStory(canvas.current!, { title: title.trim(), about: about.trim(), footer: footer.trim(), rows, photo }, () => live)
+    void drawStory(canvas.current!, { title: title.trim(), sku: sku.trim(), status: status.trim(), rows, drop, photo }, () => live)
     return () => { live = false }
   }, [drawKey, photo]) // eslint-disable-line
 
@@ -134,10 +144,13 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
             ))}
           </table>
 
+          <label className="check story-drop"><input type="checkbox" checked={drop} onChange={(e) => setOwnDrop(e.target.checked)} />Стрелка «выгодно» у цены</label>
+          <p className="meta">{p.d ? `${dealRef(p.d)}, у тебя ${Number.isFinite(low) ? `от ${rub(low)}` : 'цена не указана'}` : 'Сравнить не с чем: цены других продавцов на эту пару нет.'}</p>
+
           <div className="story-text">
             <label>Название<textarea rows={2} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
-            <label>Описание<textarea rows={2} value={about} onChange={(e) => setAbout(e.target.value)} /></label>
-            <label>Внизу<textarea rows={2} value={footer} onChange={(e) => saveFooter(e.target.value)} /></label>
+            <label>Наличие<textarea rows={1} value={status} onChange={(e) => editStatus(e.target.value)} />{moving && <span className="meta">Среди выбранного есть пары в пути, поэтому «в наличии» не пишу.</span>}</label>
+            <label>Артикул<textarea rows={1} value={sku} onChange={(e) => setSku(e.target.value)} /></label>
           </div>
           <button className="link" onClick={() => file.current?.click()}><Icon name="photo" size={18} />{photo ? 'Другое фото' : 'Добавить фото'}</button>
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { ownPhoto(e.target.files); e.target.value = '' }} />

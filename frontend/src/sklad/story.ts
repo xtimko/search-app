@@ -1,3 +1,4 @@
+import '@fontsource/ibm-plex-mono/400.css'
 import type { Offer, Product } from './api'
 import logo from './logo.svg?raw'
 
@@ -5,29 +6,42 @@ import logo from './logo.svg?raw'
 // видно в окне, и есть файл. Продавцов и закупку сюда не передаём.
 
 export interface StoryRow { size: string; price: number | null }
-export interface StoryCard { title: string; about: string; footer: string; rows: StoryRow[]; photo: HTMLImageElement | null }
+export interface StoryCard { title: string; sku: string; status: string; rows: StoryRow[]; drop: boolean; photo: HTMLImageElement | null }
 export interface Markup { value: number; unit: 'rub' | 'pct' }
 
 export const W = 1080
 export const H = 1920
 // Сверху и снизу соцсети кладут свои кнопки: текст держим внутри этих границ.
-const SAFE_TOP = 210
-const SAFE_BOTTOM = 1670
+const SAFE_TOP = 190
+const SAFE_BOTTOM = 1700
 const PAD = 72
 const INK = '#111'
 const SOFT = '#6b6b6b'
 const LINE = '#dedede'
 const TILE = '#f5f5f4'
+const FAINT = '#c6c6c3' // артикул и знак: видно, если присмотреться
 
 // Знак сервиса: центр буквы C в нуле, высота 700, ширина 597.5 (от −350 до 247.5).
 const MARK = new Path2D(logo.match(/ d="([^"]+)"/)![1])
-const MARK_H = 112
-const SIGN_H = MARK_H + 46 // знак и слово под ним
-function mark(c: CanvasRenderingContext2D, right: number, top: number, height: number, color: string) {
+const MARK_W = 597.487 / 700
+function mark(c: CanvasRenderingContext2D, left: number, top: number, height: number, color: string) {
   const k = height / 700
   c.save()
-  c.translate(right - 247.487 * k, top + height / 2); c.scale(k, k)
+  c.translate(left + 350 * k, top + height / 2); c.scale(k, k)
   c.fillStyle = color; c.fill(MARK)
+  c.restore()
+}
+
+// Стрелка «график вниз»: ломаная с наконечником. left, mid — левый край и середина по высоте.
+function dropArrow(c: CanvasRenderingContext2D, left: number, mid: number, width: number, line: number) {
+  const k = width / 20
+  const at = (x: number, y: number): [number, number] => [left + x * k, mid + (y - 6) * k]
+  c.save()
+  c.strokeStyle = INK; c.lineWidth = line; c.lineJoin = 'miter'; c.lineCap = 'butt'
+  c.beginPath()
+  c.moveTo(...at(0, 0.5)); c.lineTo(...at(6.5, 7)); c.lineTo(...at(11, 2.5)); c.lineTo(...at(19.6, 11.1))
+  c.moveTo(...at(13, 11.5)); c.lineTo(...at(20, 11.5)); c.lineTo(...at(20, 4.5))
+  c.stroke()
   c.restore()
 }
 
@@ -62,8 +76,22 @@ export function cheap(best: Offer[]): Offer[] {
   return same.filter((o) => !o.p || o.p <= min * 1.1)
 }
 
-export function aboutOf(p: Product): string {
-  return [p.c !== 'shoes' ? '' : p.g === 'W' ? 'Женские' : p.g ? 'Детские' : '', p.sku ? `арт. ${p.sku}` : ''].filter(Boolean).join(', ')
+/** Обещать «в наличии» можно, только если ни одна выбранная пара не едет. */
+export function statusOf(picked: Offer[], ready: string): string {
+  const coming = picked.filter((o) => o.n === 'в пути').length
+  return !coming ? ready : coming === picked.length ? 'В пути' : ''
+}
+
+// Цена машинописным шрифтом: пробел в нём шириной с цифру и разрывает число, сужаем. Возвращает ширину.
+function drawPrice(c: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, centered: boolean): number {
+  const gap = size * 0.3
+  const parts = text.split(/\s/)
+  const width = parts.reduce((w, p) => w + c.measureText(p).width + gap, -gap)
+  let left = centered ? x - width / 2 : x
+  c.textAlign = 'left'
+  for (const p of parts) { c.fillText(p, left, y); left += c.measureText(p).width + gap }
+  c.textAlign = centered ? 'center' : 'left'
+  return width
 }
 
 function wrap(c: CanvasRenderingContext2D, text: string, width: number): string[] {
@@ -89,141 +117,144 @@ function balanced(c: CanvasRenderingContext2D, text: string, width: number): str
   return best
 }
 
+// Всё стоит на одной вертикальной оси: пара, название, цена, размеры. Текст мелкий,
+// главное здесь фото и воздух. Название — гротеск, факты — шрифт печатной машинки.
 export async function drawStory(canvas: HTMLCanvasElement, card: StoryCard, alive: () => boolean): Promise<void> {
-  const font = (weight: number, size: number) => `${weight} ${size}px 'Inter Tight Variable', 'Helvetica Neue', Arial, sans-serif`
-  const text = `${card.title}${card.about}${card.footer}Concierge0123456789 ₽,Размерыценауточняйте`
-  await Promise.all([400, 500, 600].map((w) => document.fonts.load(font(w, 40), text)))
+  const sans = (size: number) => `400 ${size}px 'Inter Tight Variable', 'Helvetica Neue', Arial, sans-serif`
+  const mono = (size: number) => `400 ${size}px 'IBM Plex Mono', 'Courier New', monospace`
+  await Promise.all([
+    document.fonts.load(sans(40), `${card.title}Aя`),
+    document.fonts.load(mono(40), `${card.sku}${card.status}${card.rows.map((r) => r.size).join('')}0123456789 ₽,Ценапозапросу`),
+  ])
   if (!alive()) return
 
   const c = canvas.getContext('2d')!
+  const mid = W / 2
   const inner = W - PAD * 2
-  const spaced = (em: number, size: number) => { if ('letterSpacing' in c) c.letterSpacing = `${(em * size).toFixed(2)}px` }
   c.textBaseline = 'alphabetic'
 
-  // --- Сначала считаем высоту текста, остальное достаётся фото
-  let titleSize = 92
-  let title: string[] = []
-  for (; titleSize >= 52; titleSize -= 8) {
-    c.font = font(500, titleSize); spaced(-0.025, titleSize)
-    title = balanced(c, card.title, inner)
-    if (title.length <= 2 && title.every((l) => c.measureText(l).width <= inner)) break
-  }
-  title = title.slice(0, 4)
-  c.font = font(400, 36); spaced(0, 36)
-  const about = wrap(c, card.about, inner).slice(0, 4)
-  const footer = wrap(c, card.footer, inner - 220).slice(0, 3)
-
-  const { rows } = card
-  const sizes = rows.map((r) => r.size).filter((z) => !oneSize(z))
-  // Одна цена на всё: крупно, размеры строкой ниже.
-  const single = rows.length > 0 && rows[0].price !== null && rows.every((r) => r.price === rows[0].price)
-  // Размеров много, а цен мало: строка на каждую цену, размеры через запятую.
+  // --- Размеры с одной ценой стоят вместе, дешёвые выше
   const byPrice = new Map<number | null, string[]>()
-  for (const x of rows) byPrice.set(x.price, [...(byPrice.get(x.price) ?? []), x.size])
-  const grouped = !single && rows.length > 6 && byPrice.size <= 6 && byPrice.size * 2 <= rows.length
-  const cols = rows.length > 16 ? 3 : rows.length > 6 ? 2 : 1
-  const lines = Math.ceil(rows.length / cols)
-  c.font = font(400, 40)
-  const groups = grouped ? [...byPrice].sort((x, z) => (x[0] ?? Infinity) - (z[0] ?? Infinity)).map(([price, list]) => ({ price, text: wrap(c, list.join(', '), inner - 300) })) : []
-  const singleSizes = single && sizes.length ? balanced(c, `${sizes.length > 1 ? 'Размеры' : 'Размер'} ${sizes.join(', ')}`, inner) : []
+  for (const r of card.rows) byPrice.set(r.price, [...(byPrice.get(r.price) ?? []), ...(oneSize(r.size) ? [] : [r.size])])
+  const groups = [...byPrice].map(([price, sizes]) => ({ price, sizes })).sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))
+  const label = (price: number | null) => (price === null ? 'Цена по запросу' : money(price))
 
-  const titleH = title.length * titleSize * 1.04
-  const aboutH = about.length ? 20 + about.length * 48 : 0
-  const footerH = 44 + Math.max(SIGN_H, footer.length * 46)
-  const fixed = 64 + titleH + aboutH + 56 + footerH
-  let rowH = cols === 1 ? 96 : 88
-  const tableH = () => (single ? 128 + (singleSizes.length ? 12 + singleSizes.length * 50 : 0) : grouped ? groups.reduce((h, g) => h + 36 + g.text.length * 50, 0) : lines * rowH)
-  if (!single && !grouped) while (rowH > 60 && fixed + tableH() > SAFE_BOTTOM - 620) rowH -= 2
-  const photoH = Math.min(1180, Math.max(560, Math.round(SAFE_BOTTOM - fixed - tableH())))
+  // --- Считаем высоту текста, остальное достаётся фото
+  c.font = sans(50)
+  const title = balanced(c, card.title, 800).slice(0, 4)
+  const titleH = title.length * 60
 
-  // --- Рисуем
+  // До трёх цен: под каждой размеры в кружках. Больше: список по обе стороны оси.
+  const ringed = groups.length <= 3
+  const RING = 88
+  c.font = mono(28)
+  const rings = ringed ? groups.map((g) => ringRows(c, g.sizes, RING, inner)) : []
+  c.font = mono(32)
+  const list = ringed ? [] : groups.map((g) => ({ price: g.price, lines: wrap(c, g.sizes.join(', '), inner / 2 - 40) }))
+  const ringedH = (i: number) => 34 + (rings[i].length ? 46 + rings[i].length * (RING + 14) - 14 : 0)
+  const listH = (g: { lines: string[] }) => Math.max(1, g.lines.length) * 44 + 24
+  const pricesH = ringed ? groups.reduce((h, _, i) => h + ringedH(i) + (i ? 64 : 0), 0) : list.reduce((h, g) => h + listH(g), 0) - 24
+  const textH = titleH + (groups.length ? 40 + pricesH : 0) + (card.status ? 92 : 0)
+  const photoH = Math.min(1160, Math.max(640, Math.round(SAFE_BOTTOM - textH - 92)))
+
+  // --- Блок с парой
   c.fillStyle = '#fff'
   c.fillRect(0, 0, W, H)
   c.fillStyle = TILE
   c.fillRect(0, 0, W, photoH)
+  const live = card.photo !== null && hasBackground(card.photo)
+  const foot = photoH - 44 // нижняя линия артикула и знака
+  const MARK_H = 72
   if (card.photo) {
     const { naturalWidth: w, naturalHeight: h } = card.photo
     c.save()
     c.beginPath(); c.rect(0, 0, W, photoH); c.clip()
     c.imageSmoothingQuality = 'high'
-    if (hasBackground(card.photo)) { // живой снимок: во всю ширину
+    if (live) { // живой снимок: во всю ширину
       const k = Math.max(W / w, photoH / h)
       c.drawImage(card.photo, (W - w * k) / 2, (photoH - h * k) / 2, w * k, h * k)
     } else {
-      const top = SAFE_TOP
-      const k = Math.min((W - PAD * 2) / w, (photoH - top - 48) / h, 2)
+      const room = foot - MARK_H - 20 - SAFE_TOP
+      const k = Math.min(inner / w, room / h, 2)
       c.globalCompositeOperation = 'multiply' // белая подложка фото растворяется в плитке
-      c.drawImage(card.photo, (W - w * k) / 2, top + (photoH - top - 48 - h * k) / 2, w * k, h * k)
+      c.drawImage(card.photo, (W - w * k) / 2, SAFE_TOP + (room - h * k) / 2, w * k, h * k)
     }
     c.restore()
+    mark(c, W - PAD - MARK_H * MARK_W, foot - MARK_H, MARK_H, live ? 'rgb(255 255 255 / .8)' : FAINT)
   } else {
-    const h = Math.min(420, photoH - SAFE_TOP - 48)
-    mark(c, W / 2 + (247.487 * h) / 700 + (51 * h) / 700, SAFE_TOP + (photoH - SAFE_TOP - 48 - h) / 2, h, '#dcdcda')
+    const h = 380
+    mark(c, mid - (h * MARK_W) / 2, SAFE_TOP + (photoH - SAFE_TOP - 60 - h) / 2, h, '#dcdcda')
+  }
+  if (card.sku) {
+    c.font = mono(26)
+    c.textAlign = 'left'; c.fillStyle = live ? 'rgb(255 255 255 / .8)' : '#a9a9a6'
+    c.fillText(card.sku, PAD, foot)
   }
 
-  let y = photoH + 64
+  // --- Текст по оси, в середине оставшегося белого поля
+  let y = photoH + Math.max(92, (SAFE_BOTTOM - photoH - textH) / 2 + 24)
+  c.textAlign = 'center'
   c.fillStyle = INK
-  c.font = font(500, titleSize); spaced(-0.025, titleSize)
-  for (const l of title) { c.fillText(l, PAD - titleSize * 0.05, y + titleSize * 0.76); y += titleSize * 1.04 }
-  if (about.length) {
-    y += 20
-    c.font = font(400, 36); spaced(0, 36); c.fillStyle = SOFT
-    for (const l of about) { c.fillText(l, PAD, y + 34); y += 48 }
-  }
-  y += 56
+  c.font = sans(50)
+  for (const l of title) { c.fillText(l, mid, y + 42); y += 60 }
 
-  if (single) {
+  if (groups.length) y += 40
+  if (ringed) groups.forEach((g, i) => {
+    if (i) y += 64
     c.fillStyle = INK
-    c.font = font(600, 128); spaced(-0.03, 128)
-    c.fillText(money(rows[0].price!), PAD - 6, y + 98); y += 128
-    if (singleSizes.length) {
-      y += 12
-      c.font = font(400, 40); spaced(0, 40)
-      for (const l of singleSizes) { c.fillText(l, PAD, y + 38); y += 50 }
+    c.font = mono(46)
+    const width = drawPrice(c, label(g.price), mid, y + 34, 46, true)
+    if (card.drop && !i && g.price !== null) dropArrow(c, mid + width / 2 + 22, y + 17, 50, 3.5)
+    y += 34
+    if (!rings[i].length) return
+    y += 46
+    c.font = mono(28)
+    c.strokeStyle = INK; c.lineWidth = 1.5
+    for (const row of rings[i]) {
+      let x = mid - row.width / 2
+      for (const r of row.items) {
+        c.beginPath(); c.roundRect(x + 1, y + 1, r.width - 2, RING - 2, RING / 2); c.stroke()
+        c.fillText(r.size, x + r.width / 2, y + RING / 2 + 10)
+        x += r.width + 14
+      }
+      y += RING + 14
     }
-  } else if (grouped) {
-    spaced(0, 40)
-    groups.forEach((g, i) => {
-      c.fillStyle = i ? LINE : INK
-      c.fillRect(PAD, y, inner, 2)
-      y += 18
-      c.fillStyle = INK
-      c.font = font(400, 40)
-      g.text.forEach((l, j) => c.fillText(l, PAD, y + 38 + j * 50))
-      c.textAlign = 'right'
-      if (g.price === null) { c.fillStyle = SOFT; c.fillText('уточняйте', W - PAD, y + 38) } else { c.font = font(600, 44); c.fillText(money(g.price), W - PAD, y + 39) }
-      c.textAlign = 'left'
-      y += 18 + g.text.length * 50
+    y -= 14
+  })
+  else {
+    c.fillStyle = LINE
+    c.fillRect(mid - 1, y, 2, pricesH)
+    list.forEach((g, n) => {
+      c.font = mono(32)
+      c.fillStyle = SOFT; c.textAlign = 'right'
+      g.lines.forEach((l, i) => c.fillText(l, mid - 36, y + 33 + i * 44))
+      c.fillStyle = INK; c.textAlign = 'left'
+      const width = drawPrice(c, g.price === null ? 'по запросу' : money(g.price), mid + 36, y + 33, 32, false)
+      if (card.drop && !n && g.price !== null) dropArrow(c, mid + 36 + width + 16, y + 22, 38, 3)
+      y += listH(g)
     })
-  } else if (rows.length) {
-    const gap = 56
-    const colW = (inner - gap * (cols - 1)) / cols
-    const size = cols === 3 ? 32 : Math.min(46, rowH * 0.5)
-    spaced(-0.01, size)
-    rows.forEach((r, i) => {
-      const x = PAD + Math.floor(i / lines) * (colW + gap)
-      const top = y + (i % lines) * rowH
-      const mid = top + rowH / 2 + size * 0.35
-      c.fillStyle = i % lines ? LINE : INK
-      c.fillRect(x, top, colW, 2)
-      c.fillStyle = INK
-      c.font = font(400, size); c.textAlign = 'left'
-      c.fillText(oneSize(r.size) ? 'Один размер' : r.size, x, mid)
-      c.textAlign = 'right'
-      if (r.price === null) { c.fillStyle = SOFT; c.fillText('уточняйте', x + colW, mid) } else { c.font = font(600, size); c.fillText(money(r.price), x + colW, mid) }
-    })
-    c.textAlign = 'left'
-    y += lines * rowH
+    y -= 24
   }
 
-  // Низ: слева приписка, справа подпись сервиса, по одной нижней линии.
-  const end = y + footerH
-  c.font = font(400, 36); spaced(0, 36); c.fillStyle = SOFT
-  footer.forEach((l, i) => c.fillText(l, PAD, end - 8 - (footer.length - 1 - i) * 46))
-  c.font = font(500, 34); spaced(-0.01, 34); c.fillStyle = INK; c.textAlign = 'right'
-  c.fillText('Concierge', W - PAD, end - 8)
+  if (card.status) {
+    c.font = mono(30); c.textAlign = 'center'; c.fillStyle = SOFT
+    c.fillText(card.status, mid, y + 64 + 24)
+  }
   c.textAlign = 'left'
-  mark(c, W - PAD, end - SIGN_H, MARK_H, INK)
+}
+
+interface RingRow { width: number; items: { size: string; width: number }[] }
+// Кружки с размерами, строками по центру. Длинные вроде «38-42» вытягиваются в капсулу.
+function ringRows(c: CanvasRenderingContext2D, sizes: string[], ring: number, width: number): RingRow[] {
+  const items = sizes.map((size) => ({ size, width: Math.max(ring, c.measureText(size).width + 18) }))
+  const total = items.reduce((w, i) => w + i.width + 14, -14)
+  const goal = total / Math.ceil(total / width) + ring // строки примерно одной длины
+  const rows: RingRow[] = []
+  for (const i of items) {
+    const row = rows[rows.length - 1]
+    if (row && row.width + 14 + i.width <= Math.min(width, goal)) { row.items.push(i); row.width += 14 + i.width } else rows.push({ width: i.width, items: [i] })
+  }
+  return rows
 }
 
 // Предметное фото на белом или снимок со своим фоном: смотрим на края кадра.
