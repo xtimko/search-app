@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 export const rub = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
 
@@ -20,6 +20,8 @@ export function ago(iso: string | null): string {
 const PATHS: Record<string, string> = {
   close: 'M5 5l14 14M19 5L5 19',
   grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  grid3: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z',
+  grid4: [4, 9.33, 14.67, 20].flatMap((y) => [4, 9.33, 14.67, 20].map((x) => `M${x - 1} ${y - 1}h2v2h-2z`)).join(''),
   list: 'M4 6h16M4 12h16M4 18h16',
   out: 'M8 16L17 7M9 7h8v8',
   chevron: 'M6 9l6 6 6-6',
@@ -40,6 +42,22 @@ export function Icon({ name, size = 18 }: { name: keyof typeof PATHS | string; s
 export function Photo({ src, width, alt, sku, eager }: { src: string | null; width: number; alt: string; sku: string | null; eager?: boolean }) {
   if (!src) return <span className="nophoto">{sku ?? 'без фото'}</span>
   return <img src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" style={width < 200 ? { maxWidth: width * 1.7 } : undefined} />
+}
+
+// Меню под кнопкой: клик мимо и Esc закрывают.
+export function usePopup() {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus() } }
+    addEventListener('pointerdown', away)
+    addEventListener('keydown', esc)
+    return () => { removeEventListener('pointerdown', away); removeEventListener('keydown', esc) }
+  }, [open])
+  return { open, setOpen, box, button }
 }
 
 // Боковая панель: Esc и клик по фону закрывают, фокус не убегает на страницу.

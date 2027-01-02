@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, findByPhoto, loadCatalog, type Catalog, type Deal, type Offer, type Product, type Supplier } from './api'
 import { bucket, findProducts, parseQuery, sizeKey } from './search'
-import { Icon, Photo, plural, rub } from './ui'
+import { Icon, Photo, plural, rub, usePopup } from './ui'
 import { ProductPanel } from './ProductPanel'
 import { SourcesPanel } from './SourcesPanel'
 import { ClientMenu, clientBest, clientOffers, NO_MARKUP, PLAIN, savedClient, savedMarkup, type ClientView } from './client'
@@ -11,6 +11,15 @@ type Sort = 'match' | 'deal' | 'cheap' | 'costly' | 'new'
 const SORTS: Record<Sort, string> = { match: 'Сначала похожие', deal: 'Сначала выгодные', cheap: 'Сначала дешёвые', costly: 'Сначала дорогие', new: 'Сначала новые' }
 const LETTERS = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL']
 const PAGE = 60
+
+// Плитка: крупная, средняя, мелкая. На телефоне это 2, 3 и 4 в ряд.
+type View = 'l' | 'm' | 's' | 'list'
+const phone = () => matchMedia('(max-width: 720px)').matches
+const VIEWS: [View, string, string][] = [['l', 'grid', 'Крупная плитка'], ['m', 'grid3', 'Средняя плитка'], ['s', 'grid4', 'Мелкая плитка'], ['list', 'list', 'Список']]
+function savedView(): View {
+  const v = localStorage.getItem('sklad_view') as View
+  return VIEWS.some(([k]) => k === v) ? v : phone() ? 'm' : 'l'
+}
 
 export interface Row { p: Product; offers: Offer[]; best: Offer; deal: Deal | null; near: boolean }
 
@@ -33,7 +42,7 @@ export function App() {
   const [f, setF] = useState(readUrl)
   const [limit, setLimit] = useState(PAGE)
   const [sourcesOpen, setSourcesOpen] = useState(false)
-  const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('sklad_view') === 'list' ? 'list' : 'grid'))
+  const [view, setView] = useState(savedView)
   const input = useRef<HTMLInputElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const file = useRef<HTMLInputElement>(null)
@@ -166,7 +175,7 @@ export function App() {
       patch({ q: f.q.split(/\s+/).filter((t) => !parseQuery(t).sizes.includes(s)).join(' '), sizes: f.sizes.filter((x) => x !== s) })
     } else patch({ sizes: f.sizes.includes(s) ? f.sizes.filter((x) => x !== s) : [...f.sizes, s] })
   }
-  const setMode = (v: 'grid' | 'list') => { setView(v); localStorage.setItem('sklad_view', v) }
+  const setMode = (v: View) => { setView(v); localStorage.setItem('sklad_view', v) }
   const reset = () => { setShot(null); patch({ q: '', sizes: [], brand: '', supplier: 0, deals: false, sort: null }) }
   const resetAll = () => { reset(); setClient(PLAIN); setMarkup(NO_MARKUP) }
 
@@ -208,16 +217,13 @@ export function App() {
           <Select label="Порядок" value={sort} onChange={(v) => patch({ sort: v as Sort })} options={Object.entries(SORTS).filter(([k]) => k !== 'match' || shot)} quiet />
           </div>
           <ClientMenu view={client} markup={markup} onView={setClient} onMarkup={setMarkup} />
-          <div className="views" role="group" aria-label="Вид">
-            <button className="icon" aria-pressed={view === 'grid'} aria-label="Плитка" onClick={() => setMode('grid')}><Icon name="grid" /></button>
-            <button className="icon" aria-pressed={view === 'list'} aria-label="Список" onClick={() => setMode('list')}><Icon name="list" /></button>
-          </div>
+          <ViewMenu view={view} onView={setMode} />
         </div>
 
         {shot && !shot.busy && <p className="hint" role="status">{shotText(shot)}</p>}
         {found.loose && !shot && rows.length > 0 && <p className="hint">Точного совпадения нет. Ближайшее по запросу «{f.q.trim()}»:</p>}
 
-        {!data || shot?.busy ? <Skeleton /> : data.products.length === 0 ? (
+        {!data || shot?.busy ? <Skeleton view={view} /> : data.products.length === 0 ? (
           <Empty title="Здесь появится наличие" text="Добавь ссылки на таблицы продавцов. Модели, размеры, цены и фото загрузятся сами."><button className="solid" onClick={() => setSourcesOpen(true)}>Добавить таблицы</button></Empty>
         ) : shot?.error ? null : rows.length === 0 ? (
           pool.length > 0 && sizes.length > 0 ? (
@@ -227,8 +233,8 @@ export function App() {
           ) : (
             <Empty title="Ничего не нашлось" text="Проверь артикул или попробуй короче: только модель, без расцветки."><button className="solid" onClick={resetAll}>Сбросить всё</button></Empty>
           )
-        ) : view === 'grid' ? (
-          <ul className="grid">{rows.slice(0, limit).map((r, i) => <Card key={r.p.k} r={r} client={client} suppliers={suppliers} exact={sizes.length > 0} eager={i < 8} onOpen={open} />)}</ul>
+        ) : view !== 'list' ? (
+          <ul className={`grid ${view}`}>{rows.slice(0, limit).map((r, i) => <Card key={r.p.k} r={r} client={client} suppliers={suppliers} exact={sizes.length > 0} eager={i < 8} onOpen={open} />)}</ul>
         ) : (
           <ul className="list">{rows.slice(0, limit).map((r) => <Line key={r.p.k} r={r} client={client} suppliers={suppliers} exact={sizes.length > 0} onOpen={open} />)}</ul>
         )}
@@ -303,6 +309,8 @@ function range(offers: Offer[]): string {
 type ItemProps = { r: Row; client: ClientView; suppliers: Map<number, Supplier>; exact: boolean; onOpen: (k: string) => void }
 
 function Card({ r, client, suppliers, exact, eager, onOpen }: ItemProps & { eager: boolean }) {
+  const about = [range(r.offers), client.on && r.best.n].filter(Boolean).join(' · ')
+  const sellers = (!client.on || client.sellers) && who(r, suppliers)
   return (
     <li>
       <button className="card" onClick={() => onOpen(r.p.k)}>
@@ -311,10 +319,10 @@ function Card({ r, client, suppliers, exact, eager, onOpen }: ItemProps & { eage
           {r.deal && !client.on && <span className="pct">−{r.deal.pct}%</span>}
         </span>
         <span className="name">{r.p.n}</span>
-        {(!client.on || client.prices) && <span className="price">{price(r, exact)}{r.best.m && <i> рыночная</i>}</span>}
-        {r.deal && !client.on && <span className="meta">{dealText(r.deal)}</span>}
-        {client.on && client.sku && r.p.sku && r.p.p && <span className="meta">{r.p.sku}</span>}
-        <span className="meta">{[range(r.offers), client.on && r.best.n, (!client.on || client.sellers) && who(r, suppliers)].filter(Boolean).join(' · ')}</span>
+        {(!client.on || client.prices) && <span className={r.best.p ? 'price' : 'price asks'}>{r.best.p ? price(r, exact) : <><span className="long">Цена </span>по запросу</>}{r.best.m && <i> рыночная</i>}</span>}
+        {r.deal && !client.on && <span className="meta deal">{dealText(r.deal)}</span>}
+        {client.on && client.sku && r.p.sku && r.p.p && <span className="meta sku">{r.p.sku}</span>}
+        <span className="meta">{about}{sellers && <span className={client.on ? undefined : 'who'}>{about && ' · '}{sellers}</span>}</span>
       </button>
     </li>
   )
@@ -335,8 +343,23 @@ function Line({ r, client, suppliers, exact, onOpen }: ItemProps) {
   )
 }
 
-function Skeleton() {
-  return <ul className="grid" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <li key={i} className="ghost"><span className="tile" /><span /><span /></li>)}</ul>
+function ViewMenu({ view, onView }: { view: View; onView: (v: View) => void }) {
+  const { open, setOpen, box, button } = usePopup()
+  const [, icon, name] = VIEWS.find(([v]) => v === view)!
+  return (
+    <div className="views" ref={box}>
+      <button ref={button} className="icon" aria-expanded={open} aria-controls="view-menu" aria-label={`Вид: ${name.toLowerCase()}`} title="Вид" onClick={() => setOpen(!open)}><Icon name={icon} /></button>
+      {open && (
+        <div className="view-menu" id="view-menu" role="group" aria-label="Вид">
+          {VIEWS.map(([v, i, t], n) => <button key={v} aria-pressed={v === view} onClick={() => { onView(v); setOpen(false); button.current?.focus() }}><Icon name={i} />{t}{v !== 'list' && phone() && <i>{n + 2} в ряд</i>}</button>)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Skeleton({ view }: { view: View }) {
+  return <ul className={`grid ${view === 'list' ? 'l' : view}`} aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <li key={i} className="ghost"><span className="tile" /><span /><span /></li>)}</ul>
 }
 
 function Empty({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {

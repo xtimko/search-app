@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useRef, type RefObject } from 'react'
 import type { Offer } from './api'
 import { bestPerSize, tier, withMarkup, type Markup } from './story'
-import { Icon } from './ui'
+import { Icon, usePopup } from './ui'
 
 // Вид для клиента: те же модели, но с конечными ценами и без лишнего, чтобы
 // делать скриншоты. Включается на время: после перезапуска снова обычный вид,
@@ -44,18 +44,8 @@ export function MarkupField({ markup, onChange, inputRef }: { markup: Markup; on
 }
 
 export function ClientMenu({ view, markup, onView, onMarkup }: { view: ClientView; markup: Markup; onView: (v: ClientView) => void; onMarkup: (m: Markup) => void }) {
-  const [open, setOpen] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  const button = useRef<HTMLButtonElement>(null)
+  const { open, setOpen, box, button } = usePopup()
   const input = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); button.current?.focus() } }
-    addEventListener('pointerdown', away)
-    addEventListener('keydown', esc)
-    return () => { removeEventListener('pointerdown', away); removeEventListener('keydown', esc) }
-  }, [open])
   // Любая правка в меню сразу включает вид: иначе кажется, что она не сработала.
   const check = (key: 'prices' | 'sku' | 'sellers', label: string) => (
     <label className="check"><input type="checkbox" checked={view[key]} onChange={(e) => onView({ ...view, on: true, [key]: e.target.checked })} />{label}</label>
