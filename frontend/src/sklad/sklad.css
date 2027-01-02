@@ -54,6 +54,15 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
 .views .icon[aria-pressed='true'] { color: var(--ink); }
 .hint { padding: 0 0 20px; color: var(--soft); }
 
+/* Меню «Для клиента» */
+.client { position: relative; }
+.client-open { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.client-open.on { font-weight: 600; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 1.5px; }
+.client-menu { position: absolute; z-index: 5; top: 100%; right: 0; width: 320px; padding: 8px 20px 12px; background: var(--paper); border: 1px solid var(--ink); }
+.client-main { width: 100%; font-weight: 500; }
+.client-show { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.client-show .check { display: flex; }
+
 /* Плитка */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(158px, 17.5vw, 260px), 1fr)); gap: 32px 8px; }
 .grid li { min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 340px; }
@@ -110,6 +119,9 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
 .offers td.price { white-space: nowrap; font-weight: 400; width: 108px; }
 .offers td.best { font-weight: 700; }
 .offers .ask { color: var(--soft); font-size: 14px; }
+.offers.clean td.price { width: 120px; font-size: 16px; }
+.offers.clean td:last-child { width: auto; text-align: left; }
+.own { margin-top: 20px; color: var(--soft); }
 .offers td:last-child { padding: 0; text-align: right; width: 72px; }
 .offers td:last-child .icon { margin-right: -12px; }
 .fresh { margin-top: 24px; color: var(--soft); font-size: 13px; }
@@ -184,6 +196,9 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
   .bar .link { min-width: 44px; justify-content: center; margin-left: 4px; }
   .bar .wide { display: none; }
   .tools { padding: 2px 0 10px; justify-content: space-between; }
+  .client { position: static; margin-left: auto; margin-right: 12px; }
+  .client-menu { top: 48px; width: auto; left: 0; }
+  .tools { position: relative; }
   .filters { order: 3; width: calc(100% + 2 * var(--gut)); margin: 0 calc(-1 * var(--gut)); padding: 0 var(--gut); overflow-x: auto; scrollbar-width: none; }
   .filters::-webkit-scrollbar { display: none; }
   .toggle, .select { flex: none; }

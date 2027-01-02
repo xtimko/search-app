@@ -4,6 +4,7 @@ import { bucket, findProducts, parseQuery, sizeKey } from './search'
 import { Icon, Photo, plural, rub } from './ui'
 import { ProductPanel } from './ProductPanel'
 import { SourcesPanel } from './SourcesPanel'
+import { ClientMenu, clientBest, clientOffers, savedClient, savedMarkup, type ClientView } from './client'
 import { asBase64, usePhotoDrop, type Shot } from './photo'
 
 type Sort = 'match' | 'deal' | 'cheap' | 'costly' | 'new'
@@ -37,6 +38,10 @@ export function App() {
   const end = useRef<HTMLDivElement>(null)
   const file = useRef<HTMLInputElement>(null)
   const [shot, setShot] = useState<Shot | null>(null)
+  const [client, setClient] = useState(savedClient)
+  const [markup, setMarkup] = useState(savedMarkup) // одна на поиск и карточку для истории
+  useEffect(() => { localStorage.setItem('sklad_client', JSON.stringify(client)) }, [client])
+  useEffect(() => { localStorage.setItem('sklad_markup', JSON.stringify(markup)) }, [markup])
 
   const load = useCallback(() => {
     setError(null)
@@ -128,9 +133,10 @@ export function App() {
     for (const { p, offers, score } of pool) {
       const fit = sizes.length ? offers.filter((o) => sizes.includes(sizeKey(o))) : offers
       if (!fit.length) continue
-      const best = fit.reduce((a, b) => ((b.p ?? 1e9) < (a.p ?? 1e9) || (b.p === a.p && !b.n && a.n) ? b : a))
+      const shown = client.on ? clientOffers(fit, client, markup) : fit
+      const best = client.on ? clientBest(shown) : fit.reduce((a, b) => ((b.p ?? 1e9) < (a.p ?? 1e9) || (b.p === a.p && !b.n && a.n) ? b : a))
       const dealOffer = p.d && p.o[p.d.o]
-      out.push({ p, offers: fit, best, deal: p.d && dealOffer && fit.includes(dealOffer) ? p.d : null, near: false, score })
+      out.push({ p, offers: shown, best, deal: p.d && dealOffer && fit.includes(dealOffer) ? p.d : null, near: false, score })
     }
     const price = (r: Row) => r.best.p ?? Infinity
     if (sort === 'match') return out.sort((a, b) => b.score - a.score)
@@ -141,7 +147,7 @@ export function App() {
       deal: (a, b) => weight(b) - weight(a) || price(a) - price(b),
     }
     return out.sort((a, b) => by[sort](a, b) || 0)
-  }, [pool, sizes, sort])
+  }, [pool, sizes, sort, client, markup])
 
   const brands = useMemo(() => count((data?.products ?? []).map((p) => p.b ?? 'Другое')), [data])
   const suppliers = useMemo(() => new Map((data?.sources ?? []).map((s) => [s.id, s])), [data])
@@ -161,11 +167,11 @@ export function App() {
     } else patch({ sizes: f.sizes.includes(s) ? f.sizes.filter((x) => x !== s) : [...f.sizes, s] })
   }
   const setMode = (v: 'grid' | 'list') => { setView(v); localStorage.setItem('sklad_view', v) }
-  const reset = () => { setShot(null); patch({ q: '', sizes: [], brand: '', supplier: 0, deals: false, sort: null }); input.current?.focus() }
+  const reset = () => { setShot(null); patch({ q: '', sizes: [], brand: '', supplier: 0, deals: false, sort: null }) }
 
   if (error && !data) return <Gate error={error} retry={load} />
 
-  const filtered = shot || f.q || f.sizes.length || f.brand || f.supplier || f.deals
+  const filtered = shot || f.q || f.sizes.length || f.brand || f.supplier || f.deals || f.sort
   return (
     <>
       <header className="top">
@@ -180,6 +186,7 @@ export function App() {
             />
           </label>
           {f.q && <button className="icon" onClick={() => { patch({ q: '' }); input.current?.focus() }} aria-label="Очистить поиск"><Icon name="close" /></button>}
+          <button className="icon" disabled={!filtered} onClick={reset} aria-label="Сбросить поиск и все фильтры" title="Сбросить всё"><Icon name="reset" size={20} /></button>
           {data?.photo && <>
             <button className="link" onClick={() => file.current?.click()} aria-label="Найти по фото" title="Или перетащи фото в окно, или вставь ⌘V"><Icon name="photo" size={20} /><span className="wide">По фото</span></button>
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void searchPhoto(f) }} />
@@ -195,9 +202,11 @@ export function App() {
           <div className="filters">
           <button className="toggle" aria-pressed={f.deals} onClick={() => patch({ deals: !f.deals })}>Выгодные</button>
           <Select label="Бренд" value={f.brand} onChange={(v) => patch({ brand: v })} options={[['', 'Бренд'], ...brands.map(([b, n]): [string, string] => [b, `${b} (${n})`])]} />
-          <Select label="Продавец" value={String(f.supplier || '')} onChange={(v) => patch({ supplier: Number(v) })} options={[['', 'Продавец'], ...(data?.sources ?? []).map((s): [string, string] => [String(s.id), s.name])]} />
+          {client.on && !client.sellers ? f.supplier > 0 && <button className="toggle" aria-pressed onClick={() => patch({ supplier: 0 })} title="Показать всех">Один продавец</button>
+            : <Select label="Продавец" value={String(f.supplier || '')} onChange={(v) => patch({ supplier: Number(v) })} options={[['', 'Продавец'], ...(data?.sources ?? []).map((s): [string, string] => [String(s.id), s.name])]} />}
           <Select label="Порядок" value={sort} onChange={(v) => patch({ sort: v as Sort })} options={Object.entries(SORTS).filter(([k]) => k !== 'match' || shot)} quiet />
           </div>
+          <ClientMenu view={client} markup={markup} onView={setClient} onMarkup={setMarkup} />
           <div className="views" role="group" aria-label="Вид">
             <button className="icon" aria-pressed={view === 'grid'} aria-label="Плитка" onClick={() => setMode('grid')}><Icon name="grid" /></button>
             <button className="icon" aria-pressed={view === 'list'} aria-label="Список" onClick={() => setMode('list')}><Icon name="list" /></button>
@@ -218,15 +227,15 @@ export function App() {
             <Empty title="Ничего не нашлось" text="Проверь артикул или попробуй короче: только модель, без расцветки."><button className="solid" onClick={reset}>Сбросить всё</button></Empty>
           )
         ) : view === 'grid' ? (
-          <ul className="grid">{rows.slice(0, limit).map((r, i) => <Card key={r.p.k} r={r} suppliers={suppliers} exact={sizes.length > 0} eager={i < 8} onOpen={open} />)}</ul>
+          <ul className="grid">{rows.slice(0, limit).map((r, i) => <Card key={r.p.k} r={r} client={client} suppliers={suppliers} exact={sizes.length > 0} eager={i < 8} onOpen={open} />)}</ul>
         ) : (
-          <ul className="list">{rows.slice(0, limit).map((r) => <Line key={r.p.k} r={r} suppliers={suppliers} exact={sizes.length > 0} onOpen={open} />)}</ul>
+          <ul className="list">{rows.slice(0, limit).map((r) => <Line key={r.p.k} r={r} client={client} suppliers={suppliers} exact={sizes.length > 0} onOpen={open} />)}</ul>
         )}
         {rows.length > limit && <div ref={end} className="end" />}
         {filtered && rows.length > 0 && rows.length <= limit && <button className="link reset" onClick={reset}>Сбросить фильтры</button>}
       </main>
 
-      {opened && <ProductPanel key={opened.k} p={opened} suppliers={suppliers} sizes={sizes} onClose={close} onSaved={load} />}
+      {opened && <ProductPanel key={opened.k} p={opened} client={client} markup={markup} setMarkup={setMarkup} suppliers={suppliers} sizes={sizes} onClose={close} onSaved={load} />}
       {sourcesOpen && <SourcesPanel onClose={() => setSourcesOpen(false)} onChanged={load} />}
       {dragging && <div className="drop"><p>Отпусти фото, найду такую же пару</p></div>}
     </>
@@ -290,35 +299,36 @@ function range(offers: Offer[]): string {
   return a === b ? a : `${a}–${b}`
 }
 
-type ItemProps = { r: Row; suppliers: Map<number, Supplier>; exact: boolean; onOpen: (k: string) => void }
+type ItemProps = { r: Row; client: ClientView; suppliers: Map<number, Supplier>; exact: boolean; onOpen: (k: string) => void }
 
-function Card({ r, suppliers, exact, eager, onOpen }: ItemProps & { eager: boolean }) {
+function Card({ r, client, suppliers, exact, eager, onOpen }: ItemProps & { eager: boolean }) {
   return (
     <li>
       <button className="card" onClick={() => onOpen(r.p.k)}>
         <span className="tile">
-          <Photo src={r.p.p} width={r.p.ps} alt="" sku={r.p.sku} eager={eager} />
-          {r.deal && <span className="pct">−{r.deal.pct}%</span>}
+          <Photo src={r.p.p} width={r.p.ps} alt="" sku={client.on && !client.sku ? null : r.p.sku} eager={eager} />
+          {r.deal && !client.on && <span className="pct">−{r.deal.pct}%</span>}
         </span>
         <span className="name">{r.p.n}</span>
-        <span className="price">{price(r, exact)}{r.best.m && <i> рыночная</i>}</span>
-        {r.deal && <span className="meta">{dealText(r.deal)}</span>}
-        <span className="meta">{[range(r.offers), who(r, suppliers)].filter(Boolean).join(' · ')}</span>
+        {(!client.on || client.prices) && <span className="price">{price(r, exact)}{r.best.m && <i> рыночная</i>}</span>}
+        {r.deal && !client.on && <span className="meta">{dealText(r.deal)}</span>}
+        {client.on && client.sku && r.p.sku && r.p.p && <span className="meta">{r.p.sku}</span>}
+        <span className="meta">{[range(r.offers), client.on && r.best.n, (!client.on || client.sellers) && who(r, suppliers)].filter(Boolean).join(' · ')}</span>
       </button>
     </li>
   )
 }
 
-function Line({ r, suppliers, exact, onOpen }: ItemProps) {
+function Line({ r, client, suppliers, exact, onOpen }: ItemProps) {
   const sizes = [...new Set(r.offers.map((o) => o.z))].filter((z) => z !== '—')
   return (
     <li>
       <button className="line" onClick={() => onOpen(r.p.k)}>
         <span className="tile"><Photo src={r.p.p} width={r.p.ps} alt="" sku={null} /></span>
-        <span className="line-name"><span className="name">{r.p.n}</span><span className="meta">{r.p.sku}</span></span>
+        <span className="line-name"><span className="name">{r.p.n}</span>{(!client.on || client.sku) && <span className="meta">{r.p.sku}</span>}</span>
         <span className="line-sizes">{sizes.join('  ')}</span>
-        <span className="line-who">{who(r, suppliers)}</span>
-        <span className="line-price"><span className="price">{price(r, exact)}</span><span className="meta">{r.deal ? `−${r.deal.pct}%, ${dealText(r.deal)}` : r.best.m ? 'рыночная' : ''}</span></span>
+        <span className="line-who">{(!client.on || client.sellers) && who(r, suppliers)}</span>
+        <span className="line-price">{(!client.on || client.prices) && <span className="price">{price(r, exact)}</span>}<span className="meta">{client.on ? r.best.n : r.deal ? `−${r.deal.pct}%, ${dealText(r.deal)}` : r.best.m ? 'рыночная' : ''}</span></span>
       </button>
     </li>
   )

@@ -1,5 +1,5 @@
 import '@fontsource/ibm-plex-mono/400.css'
-import type { Offer, Product } from './api'
+import type { Offer } from './api'
 import logo from './logo.svg?raw'
 
 // Карточка для истории: картинка 1080×1920. Рисуется на canvas, поэтому то, что
@@ -56,12 +56,12 @@ export function withMarkup(cost: number | null, m: Markup): number | null {
 }
 
 // Что предлагать первым: обычная цена → «в пути» → рыночная → цена по запросу → дефект.
-const tier = (o: Offer) => (o.n === 'есть дефект' ? 4 : !o.p ? 3 : o.m ? 2 : o.n ? 1 : 0)
+export const tier = (o: Offer) => (o.n === 'есть дефект' ? 4 : !o.p ? 3 : o.m ? 2 : o.n ? 1 : 0)
 
 /** Лучшее предложение каждого размера. */
-export function bestPerSize(p: Product): Offer[] {
+export function bestPerSize(offers: Offer[]): Offer[] {
   const best = new Map<string, Offer>()
-  for (const o of p.o) {
+  for (const o of offers) {
     const b = best.get(o.z)
     if (!b || tier(o) < tier(b) || (tier(o) === tier(b) && (o.p ?? 0) < (b.p ?? 0))) best.set(o.z, o)
   }

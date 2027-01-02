@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Deal, Offer, Product, Supplier } from './api'
+import { MarkupField } from './client'
 import { sizeKey } from './search'
 import { bestPerSize, canAirdrop, cheap, drawStory, exportStory, H, offerId, oneSize, statusOf, W, withMarkup, type Markup } from './story'
 import { Drawer, Icon, rub } from './ui'
@@ -8,17 +9,9 @@ const READY = 'В наличии в Москве'
 const dealRef = (d: Deal) => `${d.why === 'retail' ? 'Ритейл' : d.why === 'market' ? 'Рыночная' : d.why === 'line' ? `${d.line} обычно` : 'У других от'} ${rub(d.ref)}`
 const digits = (s: string) => Number(s.replace(/\D/g, '')) || 0
 
-function savedMarkup(): Markup {
-  try {
-    const m = JSON.parse(localStorage.getItem('sklad_markup') ?? '')
-    if (m.value >= 0 && (m.unit === 'rub' || m.unit === 'pct')) return m
-  } catch { /* ещё не задавали */ }
-  return { value: 0, unit: 'rub' }
-}
-
-export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Product; suppliers: Map<number, Supplier>; sizes: string[]; onBack: () => void }) {
+export function StoryPanel({ p: current, markup, setMarkup, suppliers, sizes, onBack }: { p: Product; markup: Markup; setMarkup: (m: Markup) => void; suppliers: Map<number, Supplier>; sizes: string[]; onBack: () => void }) {
   const [p] = useState(current) // таблицы могут обновиться в фоне, а карточка уже размечена
-  const best = useMemo(() => bestPerSize(p), [p])
+  const best = useMemo(() => bestPerSize(p.o), [p])
   const start = () => {
     const asked = best.filter((o) => sizes.includes(sizeKey(o)))
     return asked.length ? asked : cheap(best)
@@ -27,7 +20,6 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
 
   const [chosen, setChosen] = useState(() => ids(start()))
   const [manual, setManual] = useState<Record<string, string>>({}) // цены, вписанные руками
-  const [markup, setMarkup] = useState(savedMarkup)
   const [title, setTitle] = useState(p.n)
   const [sku, setSku] = useState(p.sku ?? '')
   const [ready, setReady] = useState(() => localStorage.getItem('sklad_ready') ?? READY)
@@ -41,7 +33,6 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
 
   useEffect(() => first.current?.focus(), []) // окно само ставит фокус на «Закрыть»
 
-  useEffect(() => { localStorage.setItem('sklad_markup', JSON.stringify(markup)) }, [markup])
   const setSrc = (src: string) => {
     const img = new Image()
     img.onload = () => { setPhoto(img); setNote('') }
@@ -105,11 +96,7 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
         <div className="story-form">
           <div className="story-head"><button className="link" onClick={onBack}>Назад к модели</button></div>
 
-          <fieldset className="markup">
-            <legend>Наценка</legend>
-            <label><span className="sr">Размер наценки</span><input ref={first} inputMode="numeric" placeholder="0" value={markup.value ? markup.value.toLocaleString('ru-RU') : ''} onChange={(e) => setMarkup({ ...markup, value: digits(e.target.value) })} /></label>
-            {(['rub', 'pct'] as const).map((u) => <button key={u} className="toggle" aria-pressed={markup.unit === u} aria-label={u === 'rub' ? 'в рублях' : 'в процентах'} onClick={() => { if (u !== markup.unit) setMarkup({ value: 0, unit: u }); first.current?.focus() }}>{u === 'rub' ? '₽' : '%'}</button>)}
-          </fieldset>
+          <MarkupField markup={markup} onChange={setMarkup} inputRef={first} />
           <p className={bare ? 'story-warn' : 'meta'} role="status">{bare ? 'Клиент увидит закупочную цену. Укажи наценку или впиши цену в строке.' : 'Цена округляется до сотен вверх. Любую можно вписать руками.'}</p>
 
           <div className="story-pick">
