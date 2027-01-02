@@ -24,7 +24,7 @@ export function parseTabs(html: string): { title: string; tabs: Tab[] } {
 }
 
 // Какие вкладки брать у новой таблицы: со стоком, но не с внутренним учётом.
-export async function pickTabs(wb: Workbook, tabs: Tab[], linked: string | null): Promise<Tab[]> {
+export async function pickTabs(wb: Pick<Workbook, 'sheets'>, tabs: Tab[], linked: string | null): Promise<Tab[]> {
   const good: Tab[] = []
   for (const sheet of await wb.sheets(tabs.map((t) => t.name))) {
     const tab = tabs.find((t) => t.name.trim() === sheet.name.trim())

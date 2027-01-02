@@ -120,7 +120,7 @@ export function parseSheet(sheet: Sheet, skip: string[] = [], fix: Record<string
     if (!sku && !name) continue
     const no = get('no')
     if (skip.some((x) => x === no || (sku && x === sku))) continue
-    if (sku) sku = fix[fixKey(sku, name)] ?? sku
+    if (sku) sku = fix[fixKey(sku, name)] ?? fix[fixKey(`${sku}.0`, name)] ?? sku // «8000» в .xlsx лежит как 8000.0
 
     const fromName = name && !roles.has('size') ? sizeFromName(name) : null
     if (fromName) name = fromName.name

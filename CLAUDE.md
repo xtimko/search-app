@@ -131,6 +131,10 @@
 | — окно, меню, схема `app://` / сеть, файлы, JavaScriptCore / чтение zip | `mac/Sources/{main,Engine,Zip}.swift` |
 | — фото: подготовка, вырезание из фона, отпечатки, чтение артикула (Apple Vision) / сравнение | `mac/Sources/{Images,Similar}.swift` |
 | — вкладываемый каталог (данные поставщиков, НЕ в гите) | `mac/seed/` |
+| **«Наличие» для айфона** — та же страница и движок как веб-приложение с иконкой; публикация `phone/deploy.sh` → GitHub Pages (ветка `gh-pages`, **только пустая страница, без данных**) | `phone/` |
+| — запуск, экран «выбери файл», замена оболочки браузером / хранение и приём файла с Mac / работа без интернета | `phone/src/{main.tsx,store.ts,sw.js}` |
+| — таблицы в CSV вместо .xlsx (280 КБ вместо 95 МБ) | `backend/src/sheets/csv.ts` |
+| — передача каталога с Mac: кнопка / сборка файла | `frontend/src/sklad/PhoneTransfer.tsx`, `pack()` в `mac/Sources/Engine.swift` |
 | **Схема БД** (PostgreSQL): Category(дерево), Brand, Model(+sku/status/imageUrl+паспорт: colorway/retailPrice/releaseYear/description), Listing, Seller(+verified — «официальный», защита от клонов), Favorite(«Слежу»), Conversation, Message, Deal(+guarantorId), Guarantor(проверенные гаранты), Review, Request(+Response), SearchLog, AuditLog(журнал безопасности); для `/sklad`: SheetSource, SheetItem, SheetProduct | `prisma/schema.prisma` |
 | История миграций (init + catalog_revision) | `prisma/migrations/` |
 | Seed справочника (категории + бренды + модели, с алиасами) | `prisma/seed.ts` |

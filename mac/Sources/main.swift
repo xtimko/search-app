@@ -27,6 +27,7 @@ final class App: NSObject, NSApplicationDelegate, WKURLSchemeHandler, WKUIDelega
         config.setURLSchemeHandler(self, forURLScheme: "app")
         config.userContentController.add(self, name: "copy")
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "image")
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "phone")
         config.userContentController.addUserScript(WKUserScript(source: "Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{webkit.messageHandlers.copy.postMessage(String(t))}}})", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = self
@@ -124,6 +125,7 @@ final class App: NSObject, NSApplicationDelegate, WKURLSchemeHandler, WKUIDelega
 
     // Карточка для истории: сохранить, скопировать или отправить по AirDrop. Ответ false — человек передумал.
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        if m.name == "phone" { return phone(airdrop: m.body as? String == "airdrop", replyHandler) }
         guard let b = m.body as? [String: String], let name = b["name"], let png = b["data"].flatMap({ Data(base64Encoded: $0) }) else { return replyHandler(nil, "картинка не собралась") }
         switch b["action"] {
         case "copy":
@@ -143,6 +145,29 @@ final class App: NSObject, NSApplicationDelegate, WKURLSchemeHandler, WKUIDelega
             drop.perform(withItems: [file])
             replyHandler(true, nil)
         default: replyHandler(nil, "неизвестное действие")
+        }
+    }
+
+    // Весь каталог одним файлом для айфона: данные и только те фото, на которые они ссылаются.
+    private func phone(airdrop: Bool, _ reply: @escaping (Any?, String?) -> Void) {
+        let engine = self.engine!
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try engine.pack() }
+            DispatchQueue.main.async {
+                guard case .success(let file) = result else { return reply(nil, "файл не собрался") }
+                if airdrop {
+                    guard let drop = NSSharingService(named: .sendViaAirDrop), drop.canPerform(withItems: [file]) else { return reply(nil, "AirDrop сейчас недоступен, сохрани файл") }
+                    drop.perform(withItems: [file])
+                    return reply(true, nil)
+                }
+                let panel = NSSavePanel()
+                panel.allowedContentTypes = [.zip]
+                panel.nameFieldStringValue = file.lastPathComponent
+                panel.beginSheetModal(for: self.window) {
+                    guard $0 == .OK, let to = panel.url else { return reply(false, nil) }
+                    do { try Data(contentsOf: file).write(to: to, options: .atomic); reply(true, nil) } catch { reply(nil, error.localizedDescription) }
+                }
+            }
         }
     }
 

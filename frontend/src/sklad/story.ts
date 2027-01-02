@@ -278,10 +278,12 @@ function hasBackground(img: HTMLImageElement): boolean {
 }
 
 // --- Куда отдать картинку. В приложении для Mac это делает оболочка, в браузере — он сам.
-type Action = 'save' | 'copy' | 'airdrop'
+type Action = 'save' | 'copy' | 'airdrop' | 'share'
 interface Shell { messageHandlers?: { image?: { postMessage(m: { action: Action; name: string; data: string }): Promise<boolean> } } }
 const shell = () => (window as unknown as { webkit?: Shell }).webkit?.messageHandlers?.image
 export const canAirdrop = () => Boolean(shell())
+// На телефоне «скачать» прячет картинку в файлы, а «Поделиться» ведёт сразу в Telegram или в фото.
+export const canShare = () => !shell() && matchMedia('(pointer: coarse)').matches && Boolean(navigator.canShare?.({ files: [new File([], 'a.png', { type: 'image/png' })] }))
 
 /** true — сделано, false — человек передумал. */
 export async function exportStory(canvas: HTMLCanvasElement, action: Action, title: string): Promise<boolean> {
@@ -290,6 +292,9 @@ export async function exportStory(canvas: HTMLCanvasElement, action: Action, tit
   if (host) return host.postMessage({ action, name, data: canvas.toDataURL('image/png').split(',')[1] })
   const blob = new Promise<Blob>((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error('картинка не собралась'))), 'image/png'))
   if (action === 'copy') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); return true }
+  if (action === 'share') {
+    try { await navigator.share({ files: [new File([await blob], name, { type: 'image/png' })] }); return true } catch (e) { if ((e as Error).name === 'AbortError') return false; throw e }
+  }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(await blob)
   a.download = name

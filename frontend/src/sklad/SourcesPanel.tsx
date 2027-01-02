@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { addSources, loadSources, loadTabs, patchSource, removeSource, syncSource, type Source, type Tab } from './api'
+import { PhoneTransfer } from './PhoneTransfer'
 import { ago, Drawer, plural } from './ui'
 
 // Таблицы продавцов: добавить ссылку, подписать, дать контакт, выбрать вкладки.
@@ -46,6 +47,7 @@ export function SourcesPanel({ onClose, onChanged }: { onClose: () => void; onCh
       <ul className="sources">
         {list?.map((s) => <Item key={s.id} s={s} act={act} />)}
       </ul>
+      <PhoneTransfer />
     </Drawer>
   )
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Deal, Offer, Product, Supplier } from './api'
 import { MarkupField } from './client'
 import { sizeKey } from './search'
-import { bestPerSize, canAirdrop, cheap, drawStory, exportStory, H, offerId, oneSize, statusOf, W, withMarkup, type Markup } from './story'
+import { bestPerSize, canAirdrop, canShare, cheap, drawStory, exportStory, H, offerId, oneSize, statusOf, W, withMarkup, type Markup } from './story'
 import { Drawer, Icon, rub } from './ui'
 
 const READY = 'В наличии в Москве'
@@ -31,7 +31,7 @@ export function StoryPanel({ p: current, markup, setMarkup, suppliers, sizes, on
   const file = useRef<HTMLInputElement>(null)
   const first = useRef<HTMLInputElement>(null)
 
-  useEffect(() => first.current?.focus(), []) // окно само ставит фокус на «Закрыть»
+  useEffect(() => { if (matchMedia('(hover: hover)').matches) first.current?.focus() }, []) // окно само ставит фокус на «Закрыть»; на телефоне фокус открыл бы клавиатуру
 
   const setSrc = (src: string) => {
     const img = new Image()
@@ -72,11 +72,11 @@ export function StoryPanel({ p: current, markup, setMarkup, suppliers, sizes, on
     return next.add(offerId(o))
   })
 
-  const send = async (action: 'save' | 'copy' | 'airdrop') => {
+  const send = async (action: 'save' | 'copy' | 'airdrop' | 'share') => {
     setNote('')
     try {
       const done = await exportStory(canvas.current!, action, title)
-      if (done && action !== 'airdrop') setNote(action === 'save' ? 'Картинка сохранена.' : 'Картинка скопирована, вставь её в чат или редактор.')
+      if (done && (action === 'save' || action === 'copy')) setNote(action === 'save' ? 'Картинка сохранена.' : 'Картинка скопирована, вставь её в чат или редактор.')
     } catch (e) { setNote(`Не получилось: ${(e as Error).message}`) }
   }
 
@@ -143,7 +143,9 @@ export function StoryPanel({ p: current, markup, setMarkup, suppliers, sizes, on
           <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { ownPhoto(e.target.files); e.target.value = '' }} />
 
           <div className="story-send">
-            <button className="solid" onClick={() => void send('save')}>Сохранить картинку</button>
+            {canShare()
+              ? <button className="solid" onClick={() => void send('share')}>Поделиться или сохранить</button>
+              : <button className="solid" onClick={() => void send('save')}>Сохранить картинку</button>}
             <button className="link" onClick={() => void send('copy')}>Скопировать</button>
             {canAirdrop() && <button className="link" onClick={() => void send('airdrop')}>AirDrop на телефон</button>}
             <p role="status">{note}</p>

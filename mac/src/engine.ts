@@ -1,15 +1,17 @@
 import { assemble, type ExtraRow, type ItemRow } from '../../backend/src/sheets/assemble'
 import { keyOf, parseSheet, type ParsedItem, type PhotoRef } from '../../backend/src/sheets/parse'
 import { base, brandPhotos, candidates, contactUrl, ENOUGH, locs, pageOf, pagePhoto, parseLink, parseTabs, PHOTO_HOSTS, pickTabs, RETRY_DAYS, SITEMAP, type Tab } from '../../backend/src/sheets/shared'
-import { Workbook, type Zip } from '../../backend/src/sheets/xlsx'
+import { parseCsv } from '../../backend/src/sheets/csv'
+import { Workbook, type Sheet, type Zip } from '../../backend/src/sheets/xlsx'
 
-// Движок приложения для Mac. Отвечает на те же адреса /api/sklad*, что и сервер,
+// Движок приложения для Mac и айфона. Отвечает на те же адреса /api/sklad*, что и сервер,
 // но данные держит в одном файле на компьютере. Сеть, распаковку и фото даёт
 // оболочка на Swift (объект host).
 
 interface Reply { status: number; url: string; text: string }
 interface Stored { photo: string; width: number }
 declare const host: {
+  light?: boolean // телефон: таблицы читаем в CSV, фото не ищем
   http(url: string, ms: number): Promise<Reply>
   openBook(url: string): Promise<{ status: number; url: string; id: number }>
   bookText(id: number, name: string): Promise<string>
@@ -58,20 +60,23 @@ class AppZip implements Zip {
   photo(name: string, known: number) { return host.bookPhoto(this.id, name, known) }
   close() { host.closeBook(this.id) }
 }
-type Book = Workbook<AppZip>
+type Book = Workbook<AppZip> | { sheets(names: string[]): Promise<Sheet[]>; zip?: undefined }
 
-async function withBook<T>(sheetId: string, fn: (wb: Book) => Promise<T>): Promise<T> {
+async function withBook<T>(sheetId: string, tabs: Tab[], fn: (wb: Book) => Promise<T>): Promise<T> {
+  if (host.light) return fn({ sheets: (names) => Promise.all(tabs.filter((t) => names.includes(t.name)).map(async (t) => parseCsv(t.name, await csvOf(sheetId, t)))) })
   const r = await host.openBook(`${base(sheetId)}/export?format=xlsx`)
   check(r)
   const zip = new AppZip(r.id)
   try { return await fn(new Workbook(zip)) } finally { zip.close() }
 }
 
+const csvOf = (sheetId: string, t: Tab) => page(`${base(sheetId)}/export?format=csv&gid=${t.gid}`)
+
 async function syncSource(s: Source, opts: { force?: boolean; wb?: Book } = {}) {
   try {
     if (!s.tabs.length) throw new Error('не выбрана ни одна вкладка')
     const csv: string[] = []
-    for (const t of s.tabs) csv.push(await page(`${base(s.sheetId)}/export?format=csv&gid=${t.gid}`))
+    for (const t of s.tabs) csv.push(await csvOf(s.sheetId, t))
     const hash = host.sha1(csv.join(''))
     if (opts.force || hash !== s.hash || s.error) {
       const run = async (wb: Book) => {
@@ -91,7 +96,7 @@ async function syncSource(s: Source, opts: { force?: boolean; wb?: Book } = {}) 
         if (!db.sources.includes(s)) return // таблицу удалили, пока она загружалась
         db.items = [...db.items.filter((i) => i.sourceId !== s.id), ...items.map((i) => ({ ...i, sourceId: s.id, createdAt: seen.get(id(i)) ?? now }))]
       }
-      await (opts.wb ? run(opts.wb) : withBook(s.sheetId, run))
+      await (host.light ? run({ sheets: async () => s.tabs.map((t, i) => parseCsv(t.name, csv[i])) }) : opts.wb ? run(opts.wb) : withBook(s.sheetId, s.tabs, run))
       if (s.hash && hash !== s.hash) s.changedAt = new Date()
       s.hash = hash
     }
@@ -111,7 +116,7 @@ async function savePhotos(wb: Book, refs: PhotoRef[]) {
     const known = db.products[ref.key]?.photoSize ?? 0
     if (done.has(ref.key) || known >= GOOD_PHOTO || (ref.loose && known > 0)) continue
     done.add(ref.key)
-    const got = ref.media ? await wb.zip.photo(ref.media, known) : PHOTO_HOSTS.test(ref.url!) ? await host.webPhoto(ref.url!, known, false) : null
+    const got = !wb.zip ? null : ref.media ? await wb.zip.photo(ref.media, known) : PHOTO_HOSTS.test(ref.url!) ? await host.webPhoto(ref.url!, known, false) : null
     if (got) Object.assign(extra(ref.key), { photo: got.photo, photoSize: got.width })
   }
 }
@@ -131,7 +136,7 @@ function enqueue(id: number, force = false) {
     if (!busy.size) void findPhotos().catch(() => {})
   })
 }
-const EVERY = 3 * 60 * 60 * 1000
+const EVERY = (host.light ? 15 : 180) * 60_000
 function tick(all: boolean) {
   for (const s of db.sources) if (s.inStock && (all || !s.checkedAt || Date.now() - s.checkedAt.getTime() > EVERY)) enqueue(s.id)
   if (!busy.size) void findPhotos().catch(() => {}) // таблицы свежие — фото всё равно доищем
@@ -141,7 +146,7 @@ function tick(all: boolean) {
 let searching = false
 const hostOf = (u: string) => u.match(/^https:\/\/([^/]+)/)?.[1] ?? ''
 async function findPhotos() {
-  if (searching) return
+  if (searching || host.light) return
   searching = true
   let found = 0
   let n = 0
@@ -195,7 +200,7 @@ class Fail extends Error { constructor(readonly status: number, text: string) { 
 
 async function route(method: string, path: string, b: Body): Promise<unknown> {
   const [, kind, rawId, action] = path.split('/')
-  if (!kind) return (index ??= JSON.stringify({ ...catalog(), photo: true }))
+  if (!kind) return (index ??= JSON.stringify({ ...catalog(), photo: !host.light }))
   if (kind === 'photo') return match(b as never)
   if (kind === 'products') {
     const retail = b.retail ?? null
@@ -242,7 +247,7 @@ async function add(text: string) {
     if (db.sources.some((s) => s.sheetId === ref.sheetId)) { results.push({ link, ok: false, message: 'уже добавлена' }); continue }
     try {
       const { title, tabs } = await inspect(ref.sheetId)
-      await withBook(ref.sheetId, async (wb) => {
+      await withBook(ref.sheetId, tabs, async (wb) => {
         const picked = await pickTabs(wb, tabs, ref.gid)
         if (!picked.length) throw new Error('не нашёл вкладку с товарами')
         const s: Source = { id: db.next++, name: title, contact: null, sheetId: ref.sheetId, tabs: picked, inStock: true, skip: [], hash: null, checkedAt: null, changedAt: null, error: null }

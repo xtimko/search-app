@@ -57,6 +57,29 @@ final class Engine {
         }
     }
 
+    // «Наличие.zip» для айфона. Без сжатия: фото уже сжаты, а телефону так быстрее читать.
+    func pack() throws -> URL {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("phone")
+        try? fm.removeItem(at: root)
+        let dir = root.appendingPathComponent("photos")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let data = try Data(contentsOf: store)
+        try data.write(to: root.appendingPathComponent("data.json"))
+        let products = ((try JSONSerialization.jsonObject(with: data)) as? [String: Any])?["products"] as? [String: [String: Any]] ?? [:]
+        for name in Set(products.values.compactMap { ($0["photo"] as? String)?.split(separator: "/").last.map(String.init) }) {
+            try? fm.copyItem(at: photos.appendingPathComponent(name), to: dir.appendingPathComponent(name))
+        }
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.currentDirectoryURL = root
+        zip.arguments = ["-0", "-q", "-r", "-X", "-D", "Наличие.zip", "data.json", "photos"]
+        try zip.run()
+        zip.waitUntilExit()
+        guard zip.terminationStatus == 0 else { throw Failure("zip") }
+        return root.appendingPathComponent("Наличие.zip")
+    }
+
     private func install() {
         let host = JSValue(newObjectIn: js)!
         func add(_ name: String, _ f: Any) { host.setObject(f, forKeyedSubscript: name as NSString) }
