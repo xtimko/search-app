@@ -9,6 +9,7 @@ export interface ParsedItem {
   key: string; sku: string | null; name: string | null; section: string | null; gender: string | null
   size: string; eu: number | null; approx: boolean
   price: number | null; market: boolean; qty: number; note: string | null
+  place?: string | null // где забрать, если продавец подписал строку адресом
 }
 export interface PhotoRef { key: string; media?: string; url?: string; loose: boolean }
 export interface ParsedSheet { items: ParsedItem[]; photos: PhotoRef[]; columns: string[]; ledger: boolean } // ledger — вкладка внутреннего учёта поставщика
@@ -48,6 +49,23 @@ function money(s: string | undefined): number | null {
 
 const SOLD = /продан|нет в наличии|sold|заказан/i
 
+// Проданную пару часто не удаляют, а пишут вместо цены, кому она ушла: «Иван
+// авито 01.12 - 10000». Слова, которые бывают у обычной цены, не в счёт.
+const soldInPrice = (s: string) => /[a-zа-яё]{3,}/i.test(s.toLowerCase().replace(/руб\S*|rub|тыс\S*|цена|торг|запрос\S*|договор\S*|usd|eur/g, ''))
+
+// Адрес на месте артикула: «Ленинский проспект».
+const placeOf = (s: string | undefined) => (s && !/\d/.test(s) && /^[а-яё]{3,}\s+[а-яё.\s-]{2,}$/i.test(s) ? s.replace(/пропескт/i, 'проспект') : null)
+
+// Колонка с ценами без заголовка: первая безымянная справа от размера, где почти
+// одни числа от тысячи.
+function unnamedPrice(sheet: Sheet, head: number, size: string): string | undefined {
+  const order = (c: string) => c.padStart(3)
+  const values = new Map<string, string[]>()
+  for (const [r, cells] of sheet.rows) if (r > head) for (const [c, v] of cells) values.set(c, [...(values.get(c) ?? []), v])
+  return [...values.keys()].filter((c) => order(c) > order(size) && !sheet.rows.get(head)!.has(c)).sort((a, b) => order(a).localeCompare(order(b)))
+    .find((c) => { const all = values.get(c)!; return all.length >= 3 && all.filter((v) => /^\d+(\.0+)?$/.test(v) && Number(v) >= 1000).length > all.length * 0.7 })
+}
+
 // Исправленный артикул для конкретной строки: «артикул|название» → верный.
 // Название в ключе нужно, чтобы правило не задело строку, которую продавец исправил сам.
 export const fixKey = (sku: string, name: string | null) => `${sku}|${name ?? ''}`.toLowerCase()
@@ -66,6 +84,18 @@ export function parseSheet(sheet: Sheet, skip: string[] = [], fix: Record<string
   // Артикулы часто стоят без заголовка слева от названия.
   if (!roles.has('sku') && roles.has('name') && roles.get('name')! > 'A') roles.set('sku', prev(roles.get('name')!))
 
+  if (!roles.has('price') && !roles.has('market') && roles.has('size')) {
+    const col = unnamedPrice(sheet, head, roles.get('size')!)
+    if (col) roles.set('price', col)
+  }
+  // Артикулы по названиям — для строк, где на месте артикула стоит адрес.
+  const skuByName = new Map<string, string | null>()
+  for (const [r, cells] of sheet.rows) {
+    const sku = cells.get(roles.get('sku') ?? '')
+    const name = cells.get(roles.get('name') ?? '')?.toLowerCase()
+    if (r > head && name && sku && /\d/.test(sku)) skuByName.set(name, skuByName.has(name) && skuByName.get(name) !== sku ? null : sku)
+  }
+
   const items: ParsedItem[] = []
   const rowKey = new Map<number, string>()
   let section: string | null = null
@@ -78,7 +108,10 @@ export function parseSheet(sheet: Sheet, skip: string[] = [], fix: Record<string
 
     let sku = get('sku') ?? null
     if (sku && /^\d\.\d+E\d+$/.test(sku)) sku = String(Number(sku)) // длинный номер Google хранит как 3.4175089504E10
-    if (sku && !/\d/.test(sku)) sku = null // «-», «LV» — не артикул
+    const place = get('name') ? placeOf(sku ?? undefined) : null
+    if (place) sku = skuByName.get(get('name')!.toLowerCase()) ?? null
+    let maker: string | null = null
+    if (sku && !/\d/.test(sku)) { if (get('name') && brandOf(sku)) maker = sku; sku = null } // «-», «LV» — не артикул, но может быть брендом
     // Объединённые ячейки: артикул написан один раз на несколько размеров.
     if (sku) lastSku = sku
     else if (!roles.has('name') && !get('sku')) sku = lastSku
@@ -95,7 +128,7 @@ export function parseSheet(sheet: Sheet, skip: string[] = [], fix: Record<string
     if (!key) continue
     rowKey.set(r, key)
 
-    const text = `${name ?? ''} ${section ?? ''}`
+    const text = `${name ?? ''} ${maker ?? section ?? ''}`
     const gender = genderOf(name ?? '')
     const size = fromName?.size ?? (get('size') ? parseSize(get('size')!, sizeSystem, brandOf(text), gender) : null)
     const price = money(get('price'))
@@ -104,13 +137,14 @@ export function parseSheet(sheet: Sheet, skip: string[] = [], fix: Record<string
     const qty = qtyRaw === undefined ? 1 : Math.floor(Number(qtyRaw.replace(',', '.')) || 0)
     const status = get('status') ?? ''
     // Строка с артикулом, но без размера и названия — остаток от распроданной пары.
-    if (qty < 1 || SOLD.test(status) || (!size && (!name || !(price || market)))) continue
+    if (qty < 1 || SOLD.test(status) || soldInPrice(get('price') ?? '') || (!size && (!name || !(price || market)))) continue
 
     items.push({
-      key, sku: sku?.replace(/\(.*?\)/g, '').trim() ?? null, name, section, gender,
+      key, sku: sku?.replace(/\(.*?\)/g, '').trim() ?? null, name, section: maker ?? section, gender,
       size: size?.size ?? '—', eu: size?.eu ?? null, approx: size?.approx ?? false,
       price: price ?? market, market: price === null && market !== null, qty,
       note: /пути|шип/i.test(status) ? 'в пути' : /недостат|брак|дефект/i.test(status) ? 'есть дефект' : null,
+      ...(place ? { place } : {}),
     })
   }
 

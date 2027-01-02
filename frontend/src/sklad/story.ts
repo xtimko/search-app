@@ -46,7 +46,7 @@ function dropArrow(c: CanvasRenderingContext2D, left: number, mid: number, width
 }
 
 export const oneSize = (z: string) => z === '—' || z === 'OS'
-export const offerId = (o: Offer) => [o.s, o.z, o.p, o.n].join('|')
+export const offerId = (o: Offer) => [o.s, o.z, o.p, o.n, o.l].join('|')
 const money = (n: number) => `${n.toLocaleString('ru-RU')} ₽`
 
 /** Цена для клиента: закупка + наценка, вверх до сотни. */

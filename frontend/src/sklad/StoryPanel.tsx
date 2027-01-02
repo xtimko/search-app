@@ -130,7 +130,7 @@ export function StoryPanel({ p: current, suppliers, sizes, onBack }: { p: Produc
                   return (
                     <tr key={id}>
                       <th scope="row"><label className="check"><input type="checkbox" checked={on} onChange={() => toggle(o)} aria-label={`${oneSize(z) ? 'Без размера' : `Размер ${z}`}, ${shop}, ${o.p ? rub(o.p) : 'цена по запросу'}`} />{oneSize(z) ? 'OS' : z}</label></th>
-                      <td>{o.p ? rub(o.p) : 'по запросу'}<span className="meta">{[shop, o.m && 'рыночная цена', o.n].filter(Boolean).join(', ')}</span></td>
+                      <td>{o.p ? rub(o.p) : 'по запросу'}<span className="meta">{[shop, o.m && 'рыночная цена', o.n, o.l].filter(Boolean).join(', ')}</span></td>
                       <td>{on && <>
                         <input inputMode="numeric" aria-label={`Цена на карточке, размер ${z}`} placeholder="уточняйте" value={manual[id] ?? (price ? price.toLocaleString('ru-RU') : '')}
                           onChange={(e) => setManual({ ...manual, [id]: e.target.value.replace(/[^\d\s]/g, '') })}

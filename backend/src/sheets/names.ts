@@ -41,6 +41,9 @@ const BRANDS: [string, RegExp][] = [
   ['Carhartt', /\bcarhartt\b/i],
   ['Hermès', /\bherm[eè]s\b/i],
   ['Dior', /\bdior\b/i],
+  ['Mizuno', /\bmizuno\b/i],
+  ['Swatch', /\bswatch\b/i],
+  ['Hooeer', /\bhooeer\b/i],
 ]
 
 export function brandOf(text: string): string | null {
@@ -55,20 +58,20 @@ export function genderOf(text: string): string | null {
 }
 
 const EXPAND: [RegExp, string][] = [
-  [/^nikr\b/i, 'Nike'], [/\bNIke\b/, 'Nike'], [/^ytavis jumpman\b/i, 'Jordan Jumpman Jack Travis Scott'],
+  [/^n(ikr|ke)\b/i, 'Nike'], [/\bMeduim\b/, 'Medium'], [/\bNIke\b/, 'Nike'], [/^ytavis jumpman\b/i, 'Jordan Jumpman Jack Travis Scott'],
   [/\bAJ1L OG\b/i, 'Air Jordan 1 Low OG'], [/\bAJ ?1 ?L\b/i, 'Air Jordan 1 Low'], [/\bAJ ?1 ?M\b/i, 'Air Jordan 1 Mid'], [/\bAJ ?1 ?H\b/i, 'Air Jordan 1 High'],
   [/\bAJ ?(\d+)\b/i, 'Air Jordan $1'], [/\bAF1\b/i, 'Air Force 1'], [/^DL\b/, 'Dunk Low'],
   [/\bY(350|380|450|500|700)(v\d)?\b/i, 'Yeezy $1 $2'], [/\bNB ?(?=\d)/, 'New Balance '], [/^(350|380|450|500|700)\b/, 'Yeezy $1'], [/\b(YZY|YEZZY)\b/i, 'Yeezy'], [/\bQNTM\b/i, 'Quantum'],
   [/\bPRM\b/, 'Premium'], [/\bчб\b/i, 'Black White'], [/\bWMNS\b\s*/i, ''], [/^GS\s+/, ''],
 ]
 const TYPE = /^(кроссовки|ботинки|кеды|сланцы|тапочки|угги|сапоги|куртка|_?архив)\s+/i
-const KEEP_UPPER = new Set(['OG', 'SB', 'SP', 'UGG', 'ACG', 'RF', 'GTX', 'QS', 'PRM', 'V2', 'V3', 'MNVN', 'NYC', 'USA', 'UNC', 'FG', 'AG', 'SE', 'LV', 'GT', 'ON', 'TS', 'II', 'III', 'RM', 'MLB', 'MX', 'JW', 'PEI', 'CLOT', 'MM'])
+const KEEP_UPPER = new Set(['OG', 'SB', 'SP', 'UGG', 'ACG', 'RF', 'GTX', 'QS', 'PRM', 'V2', 'V3', 'MNVN', 'NYC', 'USA', 'UNC', 'FG', 'AG', 'SE', 'LV', 'GT', 'ON', 'TS', 'II', 'III', 'RM', 'MLB', 'MX', 'JW', 'PEI', 'CLOT', 'MM', 'PSG', 'PF'])
 
 export function cleanName(raw: string, section?: string | null): string {
   let s = latin(raw).replace(/["“”«»]/g, ' ').replace(/(^|\s)'([^']+)'?/g, '$1$2').replace(/\s+/g, ' ').trim()
   while (TYPE.test(s)) s = s.replace(TYPE, '')
   s = s.replace(/\s*\d+ пар[аы]? в наличии/i, '').replace(/,?\s*(мужские|женские|детские)\b.*$/i, '').replace(/,?\s*(мужские|женские|детские)$/i, '')
-  s = s.replace(/\s*\((w|m|gs|td|ps|kids?)\)/gi, '').replace(/\s+(W|M|GS)$/i, '').replace(/ GS (?=\S)/i, ' ').trim()
+  s = s.replace(/\s*\(как [^)]*\)/i, '').replace(/\s*\((w|m|gs|td|ps|kids?)\)/gi, '').replace(/\s+(W|M|GS)$/i, '').replace(/ GS (?=\S)/i, ' ').trim()
 
   // «TS» впереди — Travis Scott; иначе это часть названия.
   const travis = /^TS\s/.test(s) || /\bx TS\b/i.test(s)
@@ -79,7 +82,7 @@ export function cleanName(raw: string, section?: string | null): string {
 
   // КАПС → нормальный регистр, цифры и аббревиатуры не трогаем.
   s = s.split(' ').map((w) => (/^[A-ZА-Я-]{2,}$/.test(w) && !KEEP_UPPER.has(w) && !(brandOf(s) === 'ASICS' && w === 'ASICS') ? w[0] + w.slice(1).toLowerCase() : w)).join(' ')
-  s = s.replace(/^Nike (Air )?Jordan\b/i, 'Air Jordan').replace(/^Jordan (?=\d)/, 'Air Jordan ').replace(/^On Running /i, 'On ').replace(/^Ugg\b/, 'UGG')
+  s = s.replace(/^Nike (Air )?Jordan\b/i, 'Air Jordan').replace(/^Jordan (?=\d)/, 'Air Jordan ').replace(/^On Running /i, 'On ').replace(/^ON (?=Cloud)/, 'On ').replace(/^Ugg\b/, 'UGG')
     .replace(/^Adidas\b/, 'adidas').replace(/^adidas Yeezy\b/i, 'Yeezy').replace(/^Asics\b/, 'ASICS').replace(/^(Dunk|Air Force|Air Max|Cortez)\b/i, 'Nike $1')
     .replace(/^(Samba|Gazelle|Spezial|Handball|Campus)\b/i, 'adidas $1').replace(/\bNew Balance ([\d]+)([a-z])\b/, (_, n, l) => `New Balance ${n}${l.toUpperCase()}`)
     .replace(/\bRetro (?=High|Low|Mid)/i, '')

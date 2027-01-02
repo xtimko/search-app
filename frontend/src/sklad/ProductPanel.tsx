@@ -51,7 +51,7 @@ export function ProductPanel({ p, suppliers, sizes, onClose, onSaved }: { p: Pro
                 <tr key={i}>
                   <th scope="row">{i === 0 && <span className="z">{z}</span>}{i === 0 && o.a && <i title="В таблице указан только US, перевёл в EU по размерной сетке">≈</i>}</th>
                   <td className={o.p === min ? 'price best' : 'price'}>{o.p ? rub(o.p) : <span className="ask">по запросу</span>}</td>
-                  <td>{s?.name}<span className="meta">{[o.m && 'рыночная цена', o.n, o.q > 1 && `${o.q} шт.`].filter(Boolean).join(', ')}</span></td>
+                  <td>{s?.name}<span className="meta">{[o.m && 'рыночная цена', o.n, o.q > 1 && `${o.q} шт.`, o.l].filter(Boolean).join(', ')}</span></td>
                   <td>{s?.contact
                     ? <button className="link" onClick={() => ask(o)}>Написать</button>
                     : <a className="icon" href={s?.url} target="_blank" rel="noopener noreferrer" aria-label={`Открыть таблицу «${s?.name}»`} title="Открыть таблицу"><Icon name="out" /></a>}</td>

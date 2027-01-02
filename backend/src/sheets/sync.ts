@@ -102,7 +102,7 @@ async function saveItems(sourceId: number, items: ParsedItem[]) {
   const seen = new Map(old.map((o) => [rowId(o), o.createdAt])) // дата появления переживает обновление
   await prisma.$transaction([
     prisma.sheetItem.deleteMany({ where: { sourceId } }),
-    prisma.sheetItem.createMany({ data: items.map((i) => ({ ...i, sourceId, createdAt: seen.get(rowId(i)) ?? new Date() })) }),
+    prisma.sheetItem.createMany({ data: items.map(({ place: _p, ...i }) => ({ ...i, sourceId, createdAt: seen.get(rowId(i)) ?? new Date() })) }),
   ])
 }
 

@@ -54,7 +54,7 @@ function Item({ s, act }: { s: Source; act: (p: Promise<unknown>) => Promise<voi
   const [tabs, setTabs] = useState<Tab[] | null>(null)
   const [tabsError, setTabsError] = useState('')
   const [confirm, setConfirm] = useState(false)
-  const save = (field: 'name' | 'contact', value: string) => { if (value.trim() !== (s[field] ?? '')) void act(patchSource(s.id, { [field]: value.trim() })) }
+  const save = (field: 'name' | 'contact' | 'place', value: string) => { if (value.trim() !== (s[field] ?? '')) void act(patchSource(s.id, { [field]: value.trim() })) }
   const toggleTab = (t: Tab) => {
     const next = s.tabs.some((x) => x.gid === t.gid) ? s.tabs.filter((x) => x.gid !== t.gid) : [...s.tabs, t]
     if (next.length) void act(patchSource(s.id, { tabs: next }))
@@ -64,6 +64,7 @@ function Item({ s, act }: { s: Source; act: (p: Promise<unknown>) => Promise<voi
       <div className="fields">
         <label><span>Продавец</span><input defaultValue={s.name} onBlur={(e) => save('name', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
         <label><span>Куда писать</span><input defaultValue={s.contact ?? ''} placeholder="vk.com/… или @telegram" onBlur={(e) => save('contact', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
+        {s.place !== undefined && <label><span>Откуда забирать</span><input defaultValue={s.place ?? ''} placeholder="адрес" onBlur={(e) => save('place', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>}
       </div>
       <p className="meta">{s.busy ? 'Обновляю…' : `${plural(s.items, 'позиция', 'позиции', 'позиций')}, проверено ${ago(s.checkedAt)}, ${s.changedAt ? `изменения ${ago(s.changedAt)}` : 'изменений ещё не было'}`}</p>
       {s.error && <p className="error">{s.error}</p>}

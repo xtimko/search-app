@@ -23,7 +23,7 @@ declare const host: {
   changed(): void
 }
 
-interface Source { id: number; name: string; contact: string | null; sheetId: string; tabs: Tab[]; inStock: boolean; skip: string[]; fix?: Record<string, string>; hash: string | null; checkedAt: Date | null; changedAt: Date | null; error: string | null }
+interface Source { id: number; name: string; contact: string | null; sheetId: string; tabs: Tab[]; inStock: boolean; skip: string[]; fix?: Record<string, string>; place?: string | null; hash: string | null; checkedAt: Date | null; changedAt: Date | null; error: string | null }
 interface Extra extends ExtraRow { photoTriedAt: number | null }
 interface Store { next: number; sources: Source[]; items: ItemRow[]; products: Record<string, Extra> }
 
@@ -190,7 +190,7 @@ function match({ scores, texts }: { scores: Record<string, number>; texts: strin
 }
 
 // --- Адреса
-interface Body { links?: string; name?: string; contact?: string | null; inStock?: boolean; tabs?: Tab[]; skip?: string[]; retail?: number | null }
+interface Body { links?: string; name?: string; contact?: string | null; place?: string | null; inStock?: boolean; tabs?: Tab[]; skip?: string[]; retail?: number | null }
 class Fail extends Error { constructor(readonly status: number, text: string) { super(text) } }
 
 async function route(method: string, path: string, b: Body): Promise<unknown> {
@@ -206,7 +206,7 @@ async function route(method: string, path: string, b: Body): Promise<unknown> {
   }
   if (kind !== 'sources') throw new Fail(404, 'нет такого адреса')
   if (!rawId) return method === 'POST' ? { results: await add(String(b.links ?? '')) } : {
-    sources: db.sources.map(({ hash: _h, fix: _f, ...s }) => ({ ...s, items: db.items.filter((i) => i.sourceId === s.id).length, busy: busy.has(s.id) })),
+    sources: db.sources.map(({ hash: _h, fix: _f, ...s }) => ({ ...s, place: s.place ?? null, items: db.items.filter((i) => i.sourceId === s.id).length, busy: busy.has(s.id) })),
   }
   const s = db.sources.find((x) => x.id === Number(rawId))
   if (!s) throw new Fail(404, 'таблица не найдена')
@@ -222,6 +222,7 @@ async function route(method: string, path: string, b: Body): Promise<unknown> {
       if (url === undefined) throw new Fail(400, 'нужна ссылка: vk.com/… или @ник в Telegram')
       s.contact = url
     }
+    if (b.place !== undefined) s.place = b.place?.trim().slice(0, 120) || null
     if (typeof b.inStock === 'boolean') s.inStock = b.inStock
     if (b.skip) s.skip = b.skip
     if (b.tabs) s.tabs = b.tabs

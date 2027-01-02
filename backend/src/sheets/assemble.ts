@@ -4,7 +4,7 @@ import type { ParsedItem } from './parse'
 // Сборка каталога из строк таблиц: склейка по артикулу и расчёт «Выгодных».
 // Без базы и сети — этим же кодом пользуется приложение для Mac.
 
-export interface SourceRow { id: number; name: string; contact: string | null; sheetId: string; tabs: unknown; inStock: boolean; checkedAt: Date | null; changedAt: Date | null }
+export interface SourceRow { id: number; name: string; contact: string | null; sheetId: string; tabs: unknown; inStock: boolean; checkedAt: Date | null; changedAt: Date | null; place?: string | null }
 export interface ItemRow extends ParsedItem { sourceId: number; createdAt: Date }
 export interface ExtraRow { key: string; photo: string | null; photoSize: number; retail: number | null }
 
@@ -17,6 +17,7 @@ export interface Offer {
   m?: 1 // рыночная цена, а не цена продажи
   q: number
   n?: string
+  l?: string // где забрать
   t: number // когда появилось (дни от эпохи)
 }
 export interface Deal { o: number; pct: number; why: 'retail' | 'others' | 'market' | 'line'; ref: number; line?: string }
@@ -67,15 +68,16 @@ export function assemble(sources: SourceRow[], items: ItemRow[], extra: ExtraRow
     // Одинаковые строки одного поставщика — это количество, а не разные предложения.
     const offers = new Map<string, Offer>()
     for (const i of stock) {
-      const id = [i.sourceId, i.size, i.price, i.note].join('|')
+      const place = i.place ?? byId.get(i.sourceId)!.place
+      const id = [i.sourceId, i.size, i.price, i.note, place].join('|')
       const o = offers.get(id)
       if (o) { o.q += i.qty; continue }
-      offers.set(id, { s: i.sourceId, z: i.size, e: i.eu, ...(i.approx ? { a: 1 as const } : {}), p: i.price, ...(i.market ? { m: 1 as const } : {}), q: i.qty, ...(i.note ? { n: i.note } : {}), t: Math.floor(i.createdAt.getTime() / 86_400_000) })
+      offers.set(id, { s: i.sourceId, z: i.size, e: i.eu, ...(i.approx ? { a: 1 as const } : {}), p: i.price, ...(i.market ? { m: 1 as const } : {}), q: i.qty, ...(i.note ? { n: i.note } : {}), ...(place ? { l: place } : {}), t: Math.floor(i.createdAt.getTime() / 86_400_000) })
     }
     const o = [...offers.values()].sort((a, b) => (a.e ?? 99) - (b.e ?? 99) || a.z.localeCompare(b.z) || (a.p ?? 1e9) - (b.p ?? 1e9))
     const x = info.get(key)
     products.push({
-      k: key, n: name || 'Без названия', b: brandOf(name), c: isFootwear(brandOf(name), name, o.find((i) => i.e !== null)?.e ?? null) ? 'shoes' : 'other', g: gender, sku,
+      k: key, n: name || 'Без названия', b: brandOf(name), c: o.some((i) => i.z !== 'OS') && isFootwear(brandOf(name), name, o.find((i) => i.e !== null)?.e ?? null) ? 'shoes' : 'other', g: gender, sku,
       // Все варианты написания у поставщиков — чтобы находилось под любым.
       w: [...new Set(g.flatMap((i) => `${i.name ?? ''} ${i.section ?? ''}`.toLowerCase().split(/[^\p{L}\p{N}]+/u)))].filter((w) => w && !name.toLowerCase().includes(w)).join(' '),
       p: x?.photo ?? null, ps: x?.photoSize ?? 0, r: x?.retail ?? null, o,

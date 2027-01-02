@@ -163,6 +163,7 @@ main { padding: 0 var(--gut) calc(64px + env(safe-area-inset-bottom)); }
 .sources { border-top: 1px solid var(--ink); }
 .sources > li { padding: 16px 0 8px; border-bottom: 1px solid var(--line); }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.fields label:nth-child(3) { grid-column: 1 / -1; }
 .fields span { display: block; font-size: 12px; color: var(--soft); }
 .fields input { width: 100%; height: 36px; font-size: 16px; border-bottom: 1px solid var(--line); text-overflow: ellipsis; }
 .fields input:focus { border-color: var(--ink); outline: none; }
