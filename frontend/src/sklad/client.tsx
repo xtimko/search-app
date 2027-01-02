@@ -9,18 +9,21 @@ import { Icon } from './ui'
 
 export interface ClientView { on: boolean; prices: boolean; sellers: boolean; sku: boolean }
 
+export const PLAIN: ClientView = { on: false, prices: true, sellers: false, sku: true }
+export const NO_MARKUP: Markup = { value: 0, unit: 'rub' }
+
 export function savedMarkup(): Markup {
   try {
     const m = JSON.parse(localStorage.getItem('sklad_markup') ?? '')
     if (m.value >= 0 && (m.unit === 'rub' || m.unit === 'pct')) return m
   } catch { /* ещё не задавали */ }
-  return { value: 0, unit: 'rub' }
+  return NO_MARKUP
 }
 export function savedClient(): ClientView {
   try {
     const { prices, sellers, sku } = JSON.parse(localStorage.getItem('sklad_client') ?? '')
     return { on: false, prices: prices !== false, sellers: sellers === true, sku: sku !== false }
-  } catch { return { on: false, prices: true, sellers: false, sku: true } }
+  } catch { return PLAIN }
 }
 
 /** Предложения глазами клиента. Без продавцов у размера остаётся одна цена; рыночная — не цена продажи, её не обещаем. */

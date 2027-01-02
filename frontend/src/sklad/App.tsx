@@ -4,7 +4,7 @@ import { bucket, findProducts, parseQuery, sizeKey } from './search'
 import { Icon, Photo, plural, rub } from './ui'
 import { ProductPanel } from './ProductPanel'
 import { SourcesPanel } from './SourcesPanel'
-import { ClientMenu, clientBest, clientOffers, savedClient, savedMarkup, type ClientView } from './client'
+import { ClientMenu, clientBest, clientOffers, NO_MARKUP, PLAIN, savedClient, savedMarkup, type ClientView } from './client'
 import { asBase64, usePhotoDrop, type Shot } from './photo'
 
 type Sort = 'match' | 'deal' | 'cheap' | 'costly' | 'new'
@@ -168,6 +168,7 @@ export function App() {
   }
   const setMode = (v: 'grid' | 'list') => { setView(v); localStorage.setItem('sklad_view', v) }
   const reset = () => { setShot(null); patch({ q: '', sizes: [], brand: '', supplier: 0, deals: false, sort: null }) }
+  const resetAll = () => { reset(); setClient(PLAIN); setMarkup(NO_MARKUP) }
 
   if (error && !data) return <Gate error={error} retry={load} />
 
@@ -186,7 +187,7 @@ export function App() {
             />
           </label>
           {f.q && <button className="icon" onClick={() => { patch({ q: '' }); input.current?.focus() }} aria-label="Очистить поиск"><Icon name="close" /></button>}
-          <button className="icon" disabled={!filtered} onClick={reset} aria-label="Сбросить поиск и все фильтры" title="Сбросить всё"><Icon name="reset" size={20} /></button>
+          <button className="icon" disabled={!filtered && !client.on} onClick={resetAll} aria-label="Сбросить поиск, фильтры и вид для клиента" title="Сбросить всё"><Icon name="reset" size={20} /></button>
           {data?.photo && <>
             <button className="link" onClick={() => file.current?.click()} aria-label="Найти по фото" title="Или перетащи фото в окно, или вставь ⌘V"><Icon name="photo" size={20} /><span className="wide">По фото</span></button>
             <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void searchPhoto(f) }} />
@@ -224,7 +225,7 @@ export function App() {
               <button className="solid" onClick={() => patch({ sizes: [], q: f.q.split(/\s+/).filter((t) => !parseQuery(t).sizes.length).join(' ') })}>Показать все размеры</button>
             </Empty>
           ) : (
-            <Empty title="Ничего не нашлось" text="Проверь артикул или попробуй короче: только модель, без расцветки."><button className="solid" onClick={reset}>Сбросить всё</button></Empty>
+            <Empty title="Ничего не нашлось" text="Проверь артикул или попробуй короче: только модель, без расцветки."><button className="solid" onClick={resetAll}>Сбросить всё</button></Empty>
           )
         ) : view === 'grid' ? (
           <ul className="grid">{rows.slice(0, limit).map((r, i) => <Card key={r.p.k} r={r} client={client} suppliers={suppliers} exact={sizes.length > 0} eager={i < 8} onOpen={open} />)}</ul>
