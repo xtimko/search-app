@@ -192,10 +192,12 @@ export function App() {
             <input
               ref={input} type="text" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} autoFocus={matchMedia('(hover: hover)').matches}
               placeholder={shot ? 'Уточнить: размер, модель' : 'Модель, артикул, размер'} value={f.q} onChange={(e) => patch({ q: e.target.value })}
+              // iPhone подкручивает страницу к полю, хотя шапка закреплена: она пропадала и съезжала сверху заново.
+              onMouseDown={(e) => { if (document.activeElement !== e.currentTarget && matchMedia('(hover: none)').matches) { e.preventDefault(); e.currentTarget.focus({ preventScroll: true }) } }}
               onKeyDown={(e) => { if (e.key === 'Escape') patch({ q: '' }); if (e.key === 'Enter') e.currentTarget.blur() }}
             />
           </label>
-          {f.q && <button className="icon" onClick={() => { patch({ q: '' }); input.current?.focus() }} aria-label="Очистить поиск"><Icon name="close" /></button>}
+          {f.q && <button className="icon" onClick={() => { patch({ q: '' }); input.current?.focus({ preventScroll: true }) }} aria-label="Очистить поиск"><Icon name="close" /></button>}
           <button className="icon" disabled={!filtered && !client.on} onClick={resetAll} aria-label="Сбросить поиск, фильтры и вид для клиента" title="Сбросить всё"><Icon name="reset" size={20} /></button>
           {data?.photo && <>
             <button className="link" onClick={() => file.current?.click()} aria-label="Найти по фото" title="Или перетащи фото в окно, или вставь ⌘V"><Icon name="photo" size={20} /><span className="wide">По фото</span></button>

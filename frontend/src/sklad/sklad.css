@@ -4,7 +4,7 @@
   color-scheme: light;
 }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
 body { background: var(--paper); color: var(--ink); font: 400 14px/1.4 'Inter Tight Variable', 'Helvetica Neue', Arial, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; }
 button, select, a, label.check { cursor: pointer; touch-action: manipulation; }
